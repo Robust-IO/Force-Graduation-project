@@ -1,0 +1,17 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# codex记忆存储
+.omx/*
+毕业设计构思.md
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local experiment outputs
+recordings/
+*.yuy2
+实验环境构建与验证/internal/docs/FR5_Z轴跟踪测试_*.csv

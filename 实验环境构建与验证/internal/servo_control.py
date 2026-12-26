@@ -1,0 +1,298 @@
+"""FR5 V3.9.3 base-frame absolute ServoCart. One session follows a changing XYZ velocity."""
+from collections import deque
+import http.client
+import math
+import struct
+import threading
+from time import monotonic
+
+from internal.fr5 import read_packet
+from internal.feedback_stream import feedback_socket
+from internal.motion_stats import xyz_text
+from internal.relative_control import call, check_cancel, feedback, preflight
+
+PERIOD = 0.008
+SPEED = 25.0            # mm/s
+ACCEL = 50.0            # mm/s²
+RELEASE_DECEL = SPEED / 0.1  # retain a 100 ms command ramp on release
+FEEDBACK_TIMEOUT = 0.05
+INPUT_TIMEOUT = 0.1
+TRACK_LIMIT = 0.6     # mm beyond measured forward progress
+LEAD_BUDGET = 0.55
+PROGRESS_WINDOW = 0.12  # seconds of actual TCP feedback
+MAX_LAG_ALLOWANCE = SPEED * 0.1  # at most 2.5 mm, never applied to overshoot
+FINAL_TOL = 0.15      # mm
+SETTLE_TIME = 0.1     # s of idle feedback with little TCP motion
+SETTLE_RANGE = 0.015  # mm per axis
+
+
+class Hold:
+    """The input owner renews the lease while the direction is still current."""
+    def __init__(self):
+        self.cancel = threading.Event()
+        self.released = False
+        self.renew()
+
+    def renew(self):
+        self.expires = monotonic() + INPUT_TIMEOUT
+
+    def check(self):
+        check_cancel(self.cancel)
+        if not self.released and monotonic() >= self.expires:
+            raise TimeoutError("输入心跳超时")
+
+
+ZERO = (0., 0., 0.)
+SWITCH_GRACE = 0.08  # seconds at zero velocity for back-to-back key events
+
+
+def clamp_length(vector, maximum):
+    length = math.hypot(*vector)
+    if length <= maximum:
+        return vector
+    return tuple(x * (maximum / length) for x in vector)
+
+
+class VelocityInput(Hold):
+    """Latest base-frame velocity in mm/s. Refresh from the input owner, never queue commands."""
+    def __init__(self):
+        super().__init__()
+        self.velocity = ZERO
+        self.lock = threading.Lock()
+
+    def update(self, vx, vy, vz, *, released=False):
+        values = (vx, vy, vz)
+        try:
+            valid = all(type(x) in (float, int) for x in values) and math.isfinite(math.hypot(*values))
+        except OverflowError:
+            valid = False
+        if not valid or type(released) is not bool or (released and any(values)):
+            self.cancel.set()
+            raise ValueError("XYZ 速度无效或松键时速度非零")
+        with self.lock:
+            if not self.released and monotonic() >= self.expires:
+                self.cancel.set()
+                return
+            self.velocity = clamp_length(values, SPEED)
+            self.released = released
+            self.renew()
+
+    def snapshot(self):
+        with self.lock:
+            self.check()
+            return (ZERO if self.released else self.velocity), self.released
+
+
+def ramp(current, desired):
+    # Brake each reversing component to zero before accelerating in the other direction.
+    slower = tuple(0. if x*y <= 0 else math.copysign(min(abs(x), abs(y)), x)
+                   for x, y in zip(current, desired))
+    braking = tuple(b - x for b, x in zip(slower, current))
+    rising = clamp_length(tuple(y - b if x*y >= 0 else 0.
+                                for x, y, b in zip(current, desired, slower)), ACCEL * PERIOD)
+    change = clamp_length(tuple(a + b for a, b in zip(rising, braking)), RELEASE_DECEL * PERIOD)
+    return clamp_length(tuple(x + d for x, d in zip(current, change)), SPEED)
+
+
+def stream_velocity(hold, send, monitor=None):
+    velocity = ZERO
+    due = monotonic()
+    stopped_at = None
+    while True:
+        hold.cancel.wait(max(0., due - monotonic()))
+        desired, released = hold.snapshot()
+        now = monotonic()
+        if now - due > 2 * PERIOD:
+            raise TimeoutError("伺服周期严重超时")
+        requested = ramp(velocity, desired)
+        if monitor is not None:
+            limited = monitor.limit(requested)
+            if limited != requested:
+                requested = ramp(velocity, limited)
+        velocity = requested
+        if released and math.hypot(*velocity) < 1e-9:
+            if stopped_at is None:
+                stopped_at = now
+            if now - stopped_at >= SWITCH_GRACE:
+                return
+        else:
+            stopped_at = None
+        send(tuple(v * PERIOD for v in velocity))
+        due += PERIOD
+        if due < now + 0.9 * PERIOD:
+            due = now + PERIOD
+
+
+def tracking_gap(target, actual, progress):
+    # Only progress on the matching axis and in the error direction offsets lag.
+    error = tuple(t - x for t, x in zip(target, actual))
+    covered = tuple(math.copysign(min(abs(e), abs(p)), e) if e*p > 0 else 0.
+                    for e, p in zip(error, progress))
+    return math.dist(error, covered)
+
+
+def path_error(actual, path):
+    """Distance to the nearest recent commanded segment, including corners."""
+    start = next(path)
+    best = math.dist(actual, start)
+    for end in path:
+        segment = tuple(b - a for a, b in zip(start, end))
+        squared = sum(v*v for v in segment)
+        if squared:
+            fraction = sum((x-a)*v for x, a, v in zip(actual, start, segment)) / squared
+            t = min(1., max(0., fraction))
+            best = min(best, math.dist(actual, tuple(a + t*v for a, v in zip(start, segment))))
+        start = end
+    return best
+
+
+class Monitor:
+    """Read 100 Hz feedback independently of the command loop and latch faults."""
+    def __init__(self, stream, stats):
+        self.stream, self.stats = stream, stats
+        self.sample = ZERO, ZERO
+        self.start, self.count = preflight(stream, base_pose=True)
+        self.last = monotonic()
+        self.error = None
+        self.finished = threading.Event()
+        self.still = threading.Event()
+        self.ended = None
+        self.reader = threading.Thread(target=self.read)
+
+    def read(self):
+        stable = deque()
+        history = deque([(self.last, ZERO)])
+        path = deque([(self.last, ZERO)])
+        previous = ZERO
+        try:
+            while not self.finished.is_set():
+                packet = read_packet(self.stream)
+                now = monotonic()
+                if packet[2] == self.count or now - self.last > FEEDBACK_TIMEOUT:
+                    raise TimeoutError("伺服反馈未更新")
+                self.count = packet[2]
+                pose, idle = feedback(packet, jogging=True)
+                if struct.unpack_from("<ii", packet, 432) != (0, 0):
+                    raise RuntimeError("伺服中工具或工件坐标系变化")
+                diff = tuple(pose[i] - self.start[i] for i in range(3))
+                target = self.stats.target_xyz
+                history.append((now, diff))
+                while history[0][0] < now - PROGRESS_WINDOW:
+                    history.popleft()
+                progress = clamp_length(tuple(x-y for x,y in zip(diff, history[0][1])), MAX_LAG_ALLOWANCE)
+                path.append((now, target))
+                while len(path) > 2 and path[1][0] < now - 0.20:
+                    path.popleft()
+                error = math.dist(diff, target)
+                self.stats.peak_error = max(self.stats.peak_error, error)
+                if (tracking_gap(target, diff, progress) > TRACK_LIMIT
+                        or (error > 0.2 and path_error(diff, (v for _,v in reversed(path))) > 0.2 + 1e-9)
+                        or any(abs((pose[i] - self.start[i] + 180) % 360 - 180) > 0.3 for i in range(3, 6))):
+                    raise RuntimeError(f"伺服跟踪越界，实际 {xyz_text(diff)}，目标 {xyz_text(target)}")
+                if now - self.last >= 0.005:
+                    self.stats.speeds.append(math.dist(diff, previous) / (now - self.last))
+                self.sample = diff, progress
+                previous = self.stats.actual_xyz = diff
+                self.last = now
+                if self.ended is not None and now > self.ended:
+                    # FR5 can flag idle while measured TCP position is still settling.
+                    if not idle or error > FINAL_TOL:
+                        stable.clear()
+                        continue
+                    stable.append((now, diff))
+                    while len(stable) > 1 and now - stable[1][0] >= SETTLE_TIME:
+                        stable.popleft()
+                    if now - stable[0][0] >= SETTLE_TIME and all(
+                            max(axis) - min(axis) <= SETTLE_RANGE
+                            for axis in zip(*(xyz for _, xyz in stable))):
+                        self.stats.stopped = now
+                        self.still.set()
+                        return
+        except Exception as exc:
+            self.error = exc
+            self.still.set()
+
+    def limit(self, desired):
+        self.check()
+        actual, progress = self.sample
+        gap = tracking_gap(self.stats.target_xyz, actual, progress)
+        movement = math.hypot(*progress)
+        if gap >= LEAD_BUDGET or (gap >= 0.45 and movement < 0.01):
+            raise RuntimeError(f"伺服跟踪越界，扣除近期进展后仍相差 {gap:.3f} mm")
+        limit = movement / PROGRESS_WINDOW + math.sqrt(2 * ACCEL * (LEAD_BUDGET - gap))
+        limit *= min(1., (LEAD_BUDGET - gap) / 0.35)
+        if limit < math.hypot(*desired):
+            self.stats.limited += 1
+        return clamp_length(desired, limit)
+
+    def check(self):
+        if self.error:
+            raise self.error
+        if monotonic() - self.last > FEEDBACK_TIMEOUT:
+            raise TimeoutError("伺服反馈超时")
+
+
+def servo_velocity(ip, hold, stats):
+    """Run one ServoCart session. The producer updates a VelocityInput concurrently."""
+    if not isinstance(hold, VelocityInput):
+        raise TypeError("伺服需要 VelocityInput")
+    if stats.count or stats.target_xyz != ZERO:
+        raise ValueError("每段伺服会话需独立的 MotionStats")
+    hold.check()
+    began = monotonic()
+    with feedback_socket(ip) as sock, sock.makefile("rb") as stream:
+        sock.settimeout(FEEDBACK_TIMEOUT)
+        monitor = Monitor(stream, stats)
+        stats.checks.append(monotonic() - began)
+        hold.check()
+        if hold.released:
+            return "松键早于启动，未发送运动指令"
+        conn = http.client.HTTPConnection(ip, 20003, timeout=0.1)
+
+        def send(step):
+            monitor.check()
+            hold.check()
+            # Anchor every target to the same measured pose, independent of dropped setpoints.
+            target = list(monitor.start)
+            offset = tuple(a+b for a,b in zip(stats.target_xyz, step))
+            if not all(map(math.isfinite, offset)) or math.hypot(*step) > SPEED * PERIOD + 1e-10:
+                raise ValueError("伺服目标或单周期位移异常")
+            for i in range(3):
+                target[i] += offset[i]
+            issued = monotonic()
+            # V3.9.3 wire order: gain vector before external axes. Never replay late setpoints.
+            call(conn, "ServoCart", 0, target, [1.] * 6, [0.] * 4, 0., 0., PERIOD, 0., 0.)
+            stats.sent(issued, step)
+
+        monitor.reader.start()
+        try:
+            monitor.check()
+            hold.check()
+            try:
+                call(conn, "ServoMoveStart")
+                try:
+                    stream_velocity(hold, send, monitor)
+                except InterruptedError:
+                    if not hold.cancel.is_set():
+                        raise
+                monitor.check()
+            except BaseException:
+                conn.close()
+                raise
+            finally:
+                # Even a lost start reply may mean the controller entered servo mode.
+                try:
+                    call(conn, "ServoMoveEnd")
+                except Exception as exc:
+                    raise RuntimeError(f"无法确认伺服结束，请立即检查设备！{exc}") from exc
+            monitor.ended = monotonic()
+            if not monitor.still.wait(1):
+                raise TimeoutError(f"伺服结束后未确认收敛，目标 {xyz_text(stats.target_xyz)}，"
+                                   f"反馈 {xyz_text(stats.actual_xyz)}")
+            monitor.check()
+            reason = "已取消并确认静止" if hold.cancel.is_set() else "松键"
+            return f"{reason} · 实测 {xyz_text(stats.actual_xyz)}"
+        finally:
+            monitor.finished.set()
+            conn.close()
+            monitor.reader.join()

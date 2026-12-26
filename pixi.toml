@@ -1,0 +1,26 @@
+[workspace]
+authors = ["AkiraKubrick <a18526439761@gmail.com>"]
+channels = ["conda-forge"]
+name = "毕业设计"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[tasks]
+dashboard = { cmd = "python dashboard.py", cwd = "实验环境构建与验证" }
+keyboard = { cmd = "python keyboard_control.py", cwd = "实验环境构建与验证" }
+init-gripper = { cmd = "python init_gripper.py", cwd = "实验环境构建与验证" }
+check = { cmd = "python check.py", cwd = "实验环境构建与验证" }
+record = { cmd = "python record.py", cwd = "实验环境构建与验证" }
+test = { cmd = "python -B -m unittest discover -s internal/tests -t .", cwd = "实验环境构建与验证" }
+
+[dependencies]
+python = "3.12.*"
+pyserial = ">=3.5,<4"
+pygobject = ">=3.58.2,<4"
+gtk3 = ">=3.24.52,<4"
+gdk-pixbuf = ">=2.44,<3"
+gstreamer = ">=1.28.10,<2"
+gst-plugins-base = ">=1.28.10,<2"
+gst-plugins-good = ">=1.28.10,<2"
+xorg-libx11 = ">=1.8.14,<2"
+gcc = ">=16.2.0,<16.3"
