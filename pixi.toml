@@ -24,3 +24,14 @@ gst-plugins-base = ">=1.28.10,<2"
 gst-plugins-good = ">=1.28.10,<2"
 xorg-libx11 = ">=1.8.14,<2"
 gcc = ">=16.2.0,<16.3"
+
+[feature.cad.dependencies]
+python = "3.12.*"
+cadquery = "2.8.*"
+trimesh = ">=4,<5"
+
+[feature.cad.tasks]
+build-mount = { cmd = "python build.py", cwd = "相机支架设计/打印件" }
+
+[environments]
+cad = { features = ["cad"], no-default-feature = true }

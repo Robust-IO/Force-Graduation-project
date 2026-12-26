@@ -15,3 +15,22 @@ __pycache__/
 recordings/
 *.yuy2
 实验环境构建与验证/internal/docs/FR5_Z轴跟踪测试_*.csv
+
+# Wrist-mount source only: local references, assets and design exports
+/相机支架设计/picture/
+/相机支架设计/reference/
+/相机支架设计/assets/
+/相机支架设计/README.md
+/相机支架设计/*.json
+/相机支架设计/*.csv
+/相机支架设计/*.[pP][nN][gG]
+/相机支架设计/*.[jJ][pP][gG]
+/相机支架设计/*.zip
+/相机支架设计/打印件/*
+!/相机支架设计/打印件/build.py
+!/相机支架设计/打印件/viewer.html.in
+/相机支架设计/*.[jJ][pP][eE][gG]
+/相机支架设计/*.[sS][tT][lL]
+/相机支架设计/*.[sS][tT][eE][pP]
+/相机支架设计/*.[sS][tT][pP]
+/相机支架设计/*.pdf

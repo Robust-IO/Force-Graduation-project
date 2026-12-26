@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双相机腕架 · FR5 装配与视野仿真</title>
+<link rel="stylesheet" href="style.css">
+<header>
+ <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#143e40"/><path d="M8 26V13H32V26M20 9V23M16 20V27M24 20V27" stroke="white" stroke-width="2.3" stroke-linejoin="round"/><circle cx="9" cy="28" r="3.5" fill="#62d5bd"/><circle cx="31" cy="28" r="3.5" fill="#ffb465"/></svg>
+ <div><h1>双相机腕架</h1><small>FR5  /  EPG40-050  /  D435i × 2</small></div>
+ <span class="flag">布局验证 · 非加工图</span>
+ <nav><button id="open">载入参数</button><input type="file" id="file" accept=".json" hidden><button id="save" class="primary">↓ 导出方案</button></nav>
+</header>
+<main>
+ <aside class="card">
+  <div class="bar"><h2>几何参数</h2><button class="text" id="reset">恢复初案</button></div>
+  <div class="pad">
+   <label class="label" for="preset">布局预设</label>
+   <select id="preset"><option value="0">01　错位互补 · 初案</option><option value="1">02　对称正视 · 基线</option><option value="2">03　紧凑高位 · 避让</option><option value="3" disabled>自定义方案</option></select>
+   <div class="tabs"><button id="A">A　前侧</button><button id="B">B　后侧</button></div>
+   <div id="arm"></div>
+   <label class="toggle"><input type="checkbox" id="auto">自动对准夹持中心</label> <label class="toggle"><input type="checkbox" id="elbow">90° 弯头</label>
+   <p class="muted" id="hint"></p>
+   <div class="row"><button id="copy">复制几何到另一侧</button><button id="swap">互换内参</button></div>
+   <details><summary>接口与旧板尺寸</summary>
+    <div id="plate"></div>
+    <svg id="section" viewBox="-42 -42 84 84"></svg>
+    <p id="edge"></p>
+    <p>按复测的节圆 Ø50、8 个通孔、无沉孔。孔的角向基准待装配核对。</p>
+   </details>
+   <details><summary>夹持与插接环境</summary><div id="scene"></div><p>夹持点为两指接触区域中点。其余未实测尺寸只作遮挡和干涉预估。</p></details>
+   <details><summary>光学参数与评价口径</summary><div id="intri"></div>
+    <p>标记圆圈指示夹持中心投影，十字为图像中心。勾选「可见点」显示三类无遮挡采样，分别用青、黄、紫色标记。指尖、插头、插口百分比为指定表面采样点中落在画幅内且无遮挡的比例，非图像面积。前侧在端口背面，端口可能完全不可见。</p>
+    <p>净空为相机、线头、示意短线段及支架包围盒与分线器、红架在所设插接行程中的最小间隔。蓝框为最近的腕架或线段包围盒，红框为环境扫掠范围。包围盒相交需进一步复测。未计完整线束及摆动、形变、手指碰撞及整臂运动。</p>
+   </details>
+  </div>
+ </aside>
+ <div class="core">
+  <section class="card assembly">
+   <div class="bar"><h2>装配视图</h2><div class="row" id="views"><button data-v="iso">轴测</button><button data-v="side">侧视</button><button data-v="top">俯视</button><button data-v="fit" title="恢复视图">↺</button></div></div>
+   <div id="stage"><div id="world"></div>
+    <div class="legend"><i class="a"></i>前侧 A <i class="b"></i>后侧 B</div>
+    <div id="tags"></div><div id="scale"></div><div class="tips">拖动旋转 · 滚轮缩放 · 右键平移</div>
+   </div>
+   <div class="options"><label><input id="rays" type="checkbox" checked>视锥</label><label><input id="cables" type="checkbox" checked>走线</label><label><input id="spots" type="checkbox">可见点</label><label><input id="alone" type="checkbox">单看腕架</label><label><input id="boxes" type="checkbox">干涉包围盒</label></div>
+  </section>
+  <section class="card check">
+   <div class="numbers"><div>支架横跨 <b id="span"></b></div><div>距顶面高度 <b id="height"></b></div><div>行程净空 <b id="clear"></b></div></div>
+   <p id="risk"></p>
+   <div class="bar slim"><h2>插接进度</h2><output id="gapVal"></output></div>
+   <input id="gap" type="range" min="-9" max="40" step="1" aria-label="距插口距离">
+   <div class="tracks"><button data-gap="-9">插入 9 mm</button><button data-gap="0">刚好接触</button><button data-gap="40">接近 40 mm</button></div>
+  </section>
+ </div>
+ <section id="feeds"></section>
+</main>
+<footer>以旧板下表面为高度零点 · 单位 mm / °　　<span id="warning"></span>　　<a href="README.md">建模假设与测量清单 ↗</a></footer>
+<dialog id="notice"><p></p><button onclick="this.parentNode.close()">关闭</button></dialog>
+<script src="assets/three.min.js"></script><script src="assets/parts.js"></script>
+<script src="model.js"></script><script src="app.js"></script>
+</html>

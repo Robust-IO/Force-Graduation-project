@@ -1,0 +1,126 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FR5 · 双相机腕架 / 装配预览</title>
+<style>
+*{box-sizing:border-box}body{overflow:hidden;margin:0;background:#edf2f3;font:14px "Noto Sans CJK SC",sans-serif;color:#16363f}
+#title,footer,nav{position:absolute;z-index:1;left:3.8vw}#title{top:4.5vh;pointer-events:none}
+h1{margin:8px 0;font-size:clamp(20px,2.2vw,40px);letter-spacing:.035em} small{font:bold clamp(11px,1vw,16px) monospace;color:#627a83;letter-spacing:.1em}
+nav{right:4vw;top:5vh;left:auto;display:flex;gap:6px}button{font:inherit;border:1px solid #cedbdf;border-radius:7px;padding:8px 13px;background:#ffffffba;color:#22434e;cursor:pointer}button.current{background:#183f4a;color:white}
+footer{right:3.8vw;bottom:4vh;display:flex;gap:1.7vw;align-items:center;flex-wrap:wrap;padding-top:15px;border-top:1px solid #c5d3d7;font-size:clamp(12px,1.05vw,18px)}
+i{display:inline-block;width:13px;height:13px;border-radius:4px;vertical-align:middle;margin-right:8px}
+#note{margin-left:auto;color:#58717a;font-size:13px}canvas{display:block;touch-action:none;cursor:grab}
+@media(max-width:850px){nav{left:4vw;top:16vh}footer{bottom:2vh}#note{display:none}button{padding:4px 5px}}
+</style>
+<div id="title"><small>FR5 &nbsp; / &nbsp; D435i × 2 &nbsp; + &nbsp; EPG40-050</small><h1>双相机腕架 · <span id="label"></span></h1></div>
+<nav></nav><footer><span><i style="background:#335572"></i>01　中央桥板</span><span><i style="background:#10968c"></i>02　前座 A</span><span><i style="background:#ef8937"></i>03　后座 B</span><span id="note">拖动旋转 · 滚轮缩放 · 单击视图复位</span></footer>
+<script>/*THREE*/</script>
+<script>
+const config=/*DATA*/;
+const T=THREE,rad=Math.PI/180,vec=(...v)=>new T.Vector3(...v)
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})
+document.body.appendChild(r.domElement)
+r.setPixelRatio(Math.min(devicePixelRatio,2))
+r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap
+const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,1,2000)
+scene.background=new T.Color(0xeff3f4)
+scene.add(new T.HemisphereLight(0xffffff,0xd5deec,1.67))
+const sun=new T.DirectionalLight(0xfffcf5,2.15)
+sun.position.set(-150,310,125);scene.add(sun)
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.12
+Object.assign(sun.shadow.camera,{left:-230,right:230,top:230,bottom:-230,near:1,far:800})
+const fill=new T.DirectionalLight(0xe5f7ff,1.2);fill.position.set(100,30,-90);scene.add(fill)
+const floor=new T.Mesh(new T.PlaneGeometry(2400,2400),new T.ShadowMaterial({opacity:.09}))
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor)
+const parts=new T.Group();scene.add(parts)
+const shades=[0x335572,0x10968c,0xec8534]
+function add(root,geo,color,x=0,y=0,z=0){
+ const m=new T.Mesh(geo,new T.MeshStandardMaterial({color,roughness:.6,metalness:.14}))
+ m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;root.add(m);return m
+}
+function stl(text){
+ const a=new DataView(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).buffer)
+ const n=a.getUint32(80,true),p=new Float32Array(n*9)
+ for(let i=0;i<n;i++)for(let j=0;j<9;j++)p[i*9+j]=a.getFloat32(96+i*50+j*4,true)
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.BufferAttribute(p,3));geo.computeVertexNormals();return geo
+}
+function cameraBody(c){
+ const body=new T.Group()
+ function cap(w,h,z,d,col){
+  const s=new T.Shape(),a=(w-h)/2
+  s.absarc(a,0,h/2,-Math.PI/2,Math.PI/2);s.absarc(-a,0,h/2,Math.PI/2,1.5*Math.PI)
+  add(body,new T.ExtrudeGeometry(s,{depth:d,bevelEnabled:false,curveSegments:32}),col,0,0,z)
+ }
+ cap(90,25,0,25.05,0xc8d2d5);cap(88,23,-.5,.5,0x171e25)
+ for(const [x,size] of [[-32.5,4],[-17.5,6],[11.5,6],[32.5,6]]){
+  for (const [k,color,z] of [[1,0x36434e,-.7],[.73,0x0d1821,-1],[.4,0x477b88,-1.4]]){
+   add(body,new T.CylinderGeometry(k*size,k*size,.45,40),color,x,0,z).rotation.x=Math.PI/2
+  }
+ }
+ for(const s of [-1,1])for(let i=-9;i<=9;i++)add(body,new T.BoxGeometry(1.4,.24,8),0x273b42,3.2*i,s*12.5,13)
+ add(body,new T.BoxGeometry(c.usb,12,13),0x25323b,45+c.usb/2,0,13)
+ if(c.elbow)add(body,new T.CylinderGeometry(5,5,18,32),0x25323b,45+c.usb-4,0,23).rotation.x=Math.PI/2
+ return body
+}
+const models=config.meshes.map(stl), devices=config.cams.map(cameraBody)
+const prints=models.map((geo,i)=>{
+ const m=add(parts,geo,shades[i])
+ const edges=new T.LineSegments(new T.EdgesGeometry(geo,30),new T.LineBasicMaterial({color:0x142835,transparent:true,opacity:.29}))
+ m.add(edges);return m
+})
+let az=-1.15,el=.58,zoom=1,mode=0
+const names=['三件装配','相机试装','分解视图','打印朝向']
+function select(id){
+ mode=id;zoom=1;az=[-1.20,1.04,-1.05,.12][id];el=[.74,-.32,.46,1.18][id]
+ document.getElementById('label').textContent=names[id]
+ Array.from(document.querySelectorAll('button')).forEach((b,i)=>b.classList.toggle('current',i===id))
+ prints[0].rotation.x=-Math.PI/2
+ prints[0].position.set(0,0,0)
+ for(let i=0;i<2;i++){
+  const c=config.cams[i],a=(i?0:Math.PI)+rad*c.yaw
+  const m=prints[i+1],b=devices[i]
+  parts.add(b);b.visible=id===1
+  m.rotation.set(Math.PI/2,a,0,'YXZ')
+  m.position.set(c.shift,id===2?-42:0,c.radius).applyAxisAngle(vec(0,1,0),a)
+  b.rotation.set(-rad*c.pitch,a,0,'YXZ')
+  b.position.set(c.shift,-c.drop,c.radius).applyAxisAngle(vec(0,1,0),a)
+  if(id===3){
+   m.rotation.set(-Math.PI/2,0,0,'YXZ')
+   m.position.set(i?121:-105,0,10)
+  }
+ }
+ draw()
+}
+names.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>select(i);document.querySelector('nav').appendChild(b)})
+function draw(){
+ const w=innerWidth,h=innerHeight
+ r.setSize(w,h)
+ const dir=vec(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el))
+ const bounds=new T.Box3()
+ for(const obj of parts.children)if(obj.visible)bounds.expandByObject(obj)
+ floor.visible=el>.1;floor.position.y=bounds.min.y-3
+ const center=bounds.getCenter(vec())
+ camera.position.copy(dir).multiplyScalar(600).add(center)
+ camera.lookAt(center);camera.updateMatrixWorld()
+ const fit=new T.Box3(),v=vec()
+ parts.traverseVisible(o=>{
+  if(!o.isMesh)return
+  const attr=o.geometry.getAttribute('position')
+  const mat=new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse,o.matrixWorld)
+  for(let j=0;j<attr.count;j++)fit.expandByPoint(v.fromBufferAttribute(attr,j).applyMatrix4(mat))
+ })
+ const span=fit.getSize(vec()),mid=fit.getCenter(vec())
+ const scale=Math.min(.86*w/span.x,.69*h/span.y)*zoom
+ const y=mid.y+.023*h/scale
+ Object.assign(camera,{left:mid.x-w/2/scale,right:mid.x+w/2/scale,top:y+h/2/scale,bottom:y-h/2/scale})
+ camera.updateProjectionMatrix()
+ r.render(scene,camera)
+}
+let last=null
+const dom=r.domElement
+dom.onpointerdown=e=>{dom.setPointerCapture(e.pointerId);last=[e.clientX,e.clientY]}
+dom.onpointermove=e=>{if(last){az-=(e.clientX-last[0])*.009;el=Math.max(-1.55,Math.min(1.55,el+(e.clientY-last[1])*.009));last=[e.clientX,e.clientY];draw()}}
+dom.onpointerup=dom.onlostpointercapture=()=>last=null
+dom.onwheel=e=>{e.preventDefault();zoom=Math.max(.4,Math.min(3,zoom*Math.exp(-e.deltaY*.001)));draw()}
+onresize=draw;select(0)
+</script>
