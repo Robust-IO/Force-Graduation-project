@@ -1,4 +1,4 @@
-"""Return the FR5 to the lab start pose, then fully open the EPG40. Default: calculate and check only."""
+"""Return the FR5 via ServoJ to the lab start pose, then fully open the EPG40. Default: calculate and check only."""
 import argparse
 from collections import deque
 from contextlib import closing
@@ -13,6 +13,7 @@ from time import monotonic, sleep
 import xmlrpc.client
 
 from internal import gripper
+from internal.servo_joint import JointPath, MAX_JOINT_STEP, wrap
 from internal.fr5 import IP, read_packet, decode
 from internal.feedback_stream import feedback_socket
 from internal.relative_control import feedback, preflight, call, run_gripper, ready_gripper
@@ -57,11 +58,12 @@ def read_start():
 
 def continuous_target(start, goal):
     # The controller may flip +180 to -180 between planning and rechecking.
-    target = tuple(goal[:3]) + tuple(math.copysign(180., x) if abs(y) == 180 else y
-                                    for x, y in zip(start[3:], goal[3:]))
-    if any(abs(y) > 180 or abs(y-x) > 180 for x, y in zip(start[3:], target[3:])):
-        raise ValueError("姿态跨越欧拉角边界")
-    return target
+    tilt = tuple(math.copysign(180., x) if abs(y) == 180 else y
+                 for x, y in zip(start[3:5], goal[3:5]))
+    if any(abs(y) > 180 or abs(y-x) > 180 for x, y in zip(start[3:5], tilt)):
+        raise ValueError("Rx/Ry 跨越欧拉角边界")
+    # Keep yaw continuous until the IK query, including on the return across ±180°.
+    return (*goal[:3], *tilt, start[5] + difference(goal[5], start[5]))
 
 
 def motion_time(start, target):
@@ -85,8 +87,10 @@ def solve_path(start, joints, goal, robot):
         raise RuntimeError("无法确认关节软限位")
     n = max(1, math.ceil(distance), math.ceil(angle / .15))
     q = joints
+    duration = motion_time(start, target)
     for i in range(1, n+1):
         point = [a + (b-a)*i/n for a,b in zip(start,target)]
+        point[5] = wrap(point[5])
         code, *solution = robot.GetInverseKinRef(0, point, list(q))
         if code:
             raise RuntimeError(f"路径逆解失败 {code}")
@@ -94,11 +98,14 @@ def solve_path(start, joints, goal, robot):
         if any(abs(x-y) > 1 or not limits[2*k]+3 < x < limits[2*k+1]-3
                for k,(x,y) in enumerate(zip(solution,q))):
             raise RuntimeError("逆解跳变或接近关节限位")
+        # Budget for the steepest joint slope and the peak of the cubic ramp.
+        joint_step = max(abs(x-y) for x,y in zip(solution,q))
+        duration = max(duration, 1.5 * joint_step * n * PERIOD / MAX_JOINT_STEP)
         q = solution
         code, *fk = robot.GetForwardKin(list(q))
         if code or math.dist(vector(fk)[:3],point[:3]) > .05 or angle_error(fk,point) > .05:
             raise RuntimeError("正解回算与目标不一致")
-    return target, motion_time(start, target), q
+    return target, duration, q
 
 
 def plan(start, joints, goal, reference, robot):
@@ -110,7 +117,7 @@ def plan(start, joints, goal, reference, robot):
 
 
 def check_sample(packet, target, raw, count, previous=None):
-    pose, idle = feedback(packet, jogging=True)
+    pose, idle = feedback(packet, moving=True)
     current, (_, _, force, _), active = decode(packet)
     if current == count or struct.unpack_from("<ii", packet, 432) != (0,0):
         raise RuntimeError("反馈重复或坐标系变化")
@@ -142,6 +149,7 @@ def execute(initial, target, duration):
         verify_unchanged(initial, (start, joints, raw, count))
         target = continuous_target(start, target)
         duration = max(duration, motion_time(start, target))
+        path = JointPath(conn, start, joints)
         command = start
         stopped = threading.Event()
         finished = threading.Event()
@@ -165,6 +173,7 @@ def execute(initial, target, duration):
                         history.popleft()
                     pose, idle, count = check_sample(packet, command, raw, count, history[0][1])
                     history.append((now, pose))
+                    path.check_joints(struct.unpack_from("<6d", packet, 16))
                     peak = max(peak, math.dist(pose[:3], command[:3]))
                     latest = now
                     if end is not None and now > end:
@@ -203,7 +212,7 @@ def execute(initial, target, duration):
                         raise TimeoutError("伺服周期超时")
                     t = i / ticks
                     command = tuple(a + (b-a)*t*t*(3-2*t) for a,b in zip(start,target))
-                    call(conn,"ServoCart",0,list(command),[1.]*6,[0.]*4,0.,0.,PERIOD,0.,0.)
+                    path.send(command, PERIOD, guard)
                     due = now + PERIOD
             except BaseException:
                 conn.close()
@@ -255,7 +264,7 @@ def main():
     initial = read_start()
     with xmlrpc.client.ServerProxy(f"http://{IP}:20003") as robot:
         target, duration = plan(*initial[:2], goal['tcp'], goal['joints'], robot)
-    print("当前", initial[0], "\n目标", target, f"\n预计指令时间 {duration:.2f} 秒", flush=True)
+    print("ServoJ 当前", initial[0], "\n目标", target, f"\n预计指令时间 {duration:.2f} 秒", flush=True)
     if not args.live:
         print("仅预检机械臂路径，未发送运动命令。实机复位停稳后将全开夹爪。")
     else:

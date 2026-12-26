@@ -1,9 +1,11 @@
 import json
 import struct
+import time
 import unittest
 from unittest.mock import Mock, patch
 from internal.tests.test_control import packet
 import reset
+from internal import servo_joint
 
 
 class ResetTest(unittest.TestCase):
@@ -38,6 +40,52 @@ class ResetTest(unittest.TestCase):
         robot.GetInverseKinRef.return_value = [0,q[0]+3]+q[1:]
         with self.assertRaises(RuntimeError):
             reset.plan(start,q,target,q,robot)
+
+    def test_wrap_across_yaw_boundary(self):
+        start = (0.,0.,0.,180.,0.,-128.)
+        target = reset.continuous_target(start, (0.,0.,0.,180.,0.,142.))
+        self.assertAlmostEqual(target[5], -218.)
+        self.assertAlmostEqual(reset.motion_time(start, target), 27.)
+
+    def test_servoj_return(self):
+        start = (0.,0.,0.,180.,0.,-179.96)
+        target = (*start[:5],179.96)
+        raw = (0.,6.,-34.,0.,0.,0.)
+        initial = (start, (0.,)*6, raw, 0)
+        calls = []
+        q = initial[1]
+        def query(conn, method, *args):
+            if method == "GetSoftwareVersion":
+                return [0,'FR5-V1-002(V6.0)','v3.9.3']
+            if method == "GetJointSoftLimitDeg":
+                return [0]+[-175.,175.]*6
+            if method == "GetInverseKinRef":
+                self.assertLessEqual(abs(args[1][5]),180)
+                return [0, *q[:5], reset.difference(start[5],args[1][5])]
+            self.assertEqual(method,"GetForwardKin")
+            return [0,*start[:5], reset.wrap(start[5]-args[0][5])]
+        def command(conn, method, *args):
+            nonlocal q
+            calls.append(method)
+            if method == "ServoJ":
+                self.assertLess(abs(q[5]-args[0][5]),.01)
+                q = args[0]
+        count = 0
+        def sample(stream):
+            nonlocal count
+            time.sleep(.01)
+            count += 1
+            data = bytearray(packet(count, orientation=(180.,0.,reset.wrap(start[5]-q[5]))))
+            struct.pack_into("<6d",data,16,*q)
+            data[548] = 1
+            struct.pack_into("<6d",data,452,*raw)
+            return data
+        with patch.object(reset, "feedback_socket"), patch.object(reset,"snapshot",return_value=initial), \
+                patch.object(reset, "read_packet", side_effect=sample), patch.object(reset, "call", side_effect=command), \
+                patch.object(servo_joint,"request",side_effect=query), patch.object(servo_joint,"call",side_effect=command):
+            reset.execute(initial, target, .8)
+        self.assertEqual(calls, ["ServoMoveStart"]+["ServoJ"]*101+["ServoMoveEnd"])
+        self.assertAlmostEqual(q[5], .08)
 
     def test_guard(self):
         data = bytearray(packet(1))

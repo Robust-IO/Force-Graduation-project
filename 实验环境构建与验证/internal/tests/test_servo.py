@@ -20,7 +20,8 @@ from .test_control import packet
 def simulator(hold, failure=None, axis=0):
     calls = []
     origin = (200., -50., 400.)
-    initial_yaw = 179.95 if failure == "boundary" else -20.
+    joint = failure in ("joint", "jump")
+    initial_yaw = 179.95 if joint or failure == "boundary" else -20.
     position = (*sc.ZERO, 0.)
     history = deque()
     stopped = threading.Event()
@@ -35,7 +36,21 @@ def simulator(hold, failure=None, axis=0):
             nonlocal position
             args, method = xmlrpc.client.loads(self.rfile.read(int(self.headers["Content-Length"])))
             calls.append((method, args, self.client_address))
-            if method == "ServoCart":
+            result = 7 if failure == method else 0
+            if method == "GetSoftwareVersion":
+                result = [0, "FR5-V1-002(V6.0)", "v3.9.3"]
+            elif method == "GetJointSoftLimitDeg":
+                result = [0]+[-175.,175.]*6
+            elif method == "GetInverseKinRef":
+                yaw = (args[1][5]-initial_yaw+180)%360-180
+                result = [0]+[0.]*5+[-yaw if failure != "jump" or not yaw else 90.]
+            elif method == "GetForwardKin":
+                result = [0,*origin,180.,0.,(initial_yaw-args[0][5]+180)%360-180]
+            elif method == "ServoJ":
+                position = (*sc.ZERO, -args[0][5])
+                if position[3] >= .2:
+                    hold.update(0,0,0,released=True)
+            elif method == "ServoCart":
                 # Nonzero start catches a displacement accidentally sent as a base pose.
                 if failure != "skip" or len(calls) % 4:
                     position = (*[x-y for x,y in zip(args[1], origin)], args[1][5]-initial_yaw)
@@ -58,7 +73,6 @@ def simulator(hold, failure=None, axis=0):
                     hold.update(0,0,0,released=True)
             elif method == "ServoMoveEnd":
                 stopped.set()
-            result = 7 if failure == method else 0
             body = xmlrpc.client.dumps((result,), methodresponse=True).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
@@ -102,7 +116,7 @@ def simulator(hold, failure=None, axis=0):
                     xyz[axis] -= 0.2
                 try:
                     writer.sendall(packet(count, xyz, fault, 2 if moving else 1,
-                                          orientation=(179., 0., rz), tool=int(failure == "tool")))
+                                          orientation=(180. if joint else 179., 0., (rz+180)%360-180), tool=int(failure == "tool")))
                 except OSError:
                     return
 
@@ -126,10 +140,53 @@ def simulator(hold, failure=None, axis=0):
 
 def drive(hold, stats, xyz=(25,0,0)):
     hold.update(*xyz)
-    return sc.servo_velocity("sim", hold, stats)
+    return sc.servo_velocity("sim", hold, stats, joint=False)
 
 
 class ServoTest(unittest.TestCase):
+    def test_joint_crossing(self):
+        hold = sc.VelocityInput()
+        stats = MotionStats(time.monotonic())
+        with simulator(hold,"joint") as calls:
+            hold.update(0,0,0,5)
+            sc.servo_velocity("sim",hold,stats)
+        commands = [args for name,args,_ in calls if name == "ServoJ"]
+        self.assertGreater(len(commands), 20)
+        self.assertTrue(any(a[1][5]<-179 for name,a,_ in calls if name=="GetInverseKinRef"))
+        self.assertTrue(all(abs(a[0][5]-b[0][5]) <= .04001 for a,b in zip(commands,commands[1:])))
+        self.assertTrue(all(a[1:]==([0.]*4,0.,0.,.008,0.,0.,0) for a in commands))
+        self.assertEqual(calls[-1][0],"ServoMoveEnd")
+        self.assertAlmostEqual(stats.actual_yaw,stats.target_yaw,places=4)
+
+    def test_experiment_angle_stops_and_reverses(self):
+        for sign in (-1, 1):
+            hold = sc.VelocityInput()
+            stats = MotionStats(0)
+            stats.start_angle = 89.9 * sign
+            clock = [0.]
+            angles = []
+            def wait(delay):
+                clock[0] += delay
+                t = clock[0]
+                hold.update(0,0,0,0 if t >= 1 else (5 if t < .5 else -5)*sign, released=t >= 1)
+            def send(step):
+                stats.sent(clock[0], step)
+                angles.append(sign*(stats.start_angle+stats.target_yaw))
+            with patch.object(sc, "monotonic", side_effect=lambda: clock[0]), patch.object(hold.cancel, "wait", wait):
+                sc.stream_velocity(hold, send, angle_stats=stats)
+            self.assertAlmostEqual(max(angles),90)
+            self.assertLess(angles[-1],89)
+            self.assertLessEqual(max(abs(a-b) for a,b in zip(angles,angles[1:])),.040001)
+
+    def test_joint_jump(self):
+        hold = sc.VelocityInput()
+        with simulator(hold,"jump") as calls:
+            hold.update(0,0,0,5)
+            with self.assertRaisesRegex(RuntimeError,"逆解跳变"):
+                sc.servo_velocity("sim",hold,MotionStats(time.monotonic()),joint=True)
+        self.assertFalse(any(name=="ServoJ" for name,_,_ in calls))
+        self.assertEqual(calls[-1][0],"ServoMoveEnd")
+
     def test_multiaxis_one_session(self):
         hold = sc.VelocityInput()
         stats = MotionStats(time.monotonic())

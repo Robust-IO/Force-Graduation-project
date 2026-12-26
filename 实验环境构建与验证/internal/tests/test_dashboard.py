@@ -63,22 +63,22 @@ def run_for(ms):
 
 key = SimpleNamespace(keyval=Gdk.KEY_w, hardware_keycode=25, state=0)
 space = SimpleNamespace(keyval=Gdk.KEY_space, hardware_keycode=65, state=0)
-with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.Controller.move") as move:
-    ui = Keyboard(False, "jog")
+with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.move_gripper") as move:
+    ui = Keyboard(False, "servo")
     ui.press(None, space)
     ui.press(None, key)
     assert ui.status.get_text() == "等待输入"
     ui.release(None, space)
     ui.release(None, key)
     ui.press(None, key)
-    assert "dx=-1" in ui.status.get_text()
+    assert ui.hold.velocity == (-25,0,0)
     ui.release(None, key)
-    run_for(50)
+    run_for(200)
     assert ui.hold is None
     ui.window.destroy()
 
     ui = Keyboard(False)
-    assert ui.backend == "servo" and not ui.live
+    assert ui.backend == "servoj" and not ui.live
     run_for(100)
     ui.press(None, key)
     active = ui.hold
@@ -110,7 +110,7 @@ with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.
 
 # Use the real GTK timers and preview threads for both key event orderings.
 d_key = SimpleNamespace(keyval=Gdk.KEY_d, hardware_keycode=40, state=0)
-with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.Controller.move") as move:
+with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.move_gripper") as move:
     ui = Keyboard(False, "servo")
     run_for(100)
     z_key = SimpleNamespace(keyval=Gdk.KEY_z, hardware_keycode=52, state=0)

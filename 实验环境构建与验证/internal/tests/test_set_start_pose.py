@@ -44,6 +44,19 @@ class StartPoseTest(unittest.TestCase):
         self.gripper.assert_not_called()
         self.assertEqual(self.path.with_suffix(".previous.json").read_text(), '{"old": true}')
 
+    def test_crossing_yaw_keeps_canonical_saved_angle(self):
+        self.read.return_value = ((125., -300., 405., 180., 0., -179.), *self.initial[1:])
+        self.robot.GetInverseKinRef.side_effect = lambda mode, point, ref: self.inverse_constant(point)
+        set_start_pose.set_start_pose(True)
+        self.assertEqual(json.loads(self.path.read_text())['tcp'][5], 142.)
+        self.assertAlmostEqual(self.execute.call_args.args[1][5], -218.)
+        self.gripper.assert_not_called()
+
+    def inverse_constant(self, point):
+        self.assertLessEqual(abs(point[5]),180)
+        self.robot.GetForwardKin.return_value = [0] + point
+        return [0]+[0.]*6
+
     def test_preview_and_rejections(self):
         set_start_pose.set_start_pose()
         self.read.side_effect = [self.initial, ((124., *self.initial[0][1:]), *self.initial[1:])]

@@ -29,7 +29,7 @@ def set_start_pose(live=False):
     goal = tuple(initial[0][:3]) + ORIENTATION
     with xmlrpc.client.ServerProxy(f"http://{reset.IP}:20003") as robot:
         target, duration, joints = reset.solve_path(*initial[:2], goal, robot)
-    print("当前 TCP", initial[0], "\n新起点 TCP", goal, "\n目标关节角", joints,
+    print("ServoJ 当前 TCP", initial[0], "\n新起点 TCP", goal, "\n目标关节角", joints,
           f"\n路径预检通过，预计指令时间 {duration:.2f} 秒", flush=True)
     if not live:
         print("仅预检，未更新起点或发送运动命令")

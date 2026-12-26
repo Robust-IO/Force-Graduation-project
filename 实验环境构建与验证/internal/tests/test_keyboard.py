@@ -5,7 +5,6 @@ from math import hypot
 from unittest.mock import Mock, patch
 
 from keyboard_control import Keyboard, KEYS
-from internal.relative_control import Delta
 
 
 def event(key):
@@ -14,7 +13,7 @@ def event(key):
 
 class KeyboardTest(TestCase):
     def setUp(self):
-        self.ui = Keyboard(False, "jog")
+        self.ui = Keyboard(False, "servo")
         patcher = patch("keyboard_control.threading.Thread")
         self.worker = patcher.start()
         self.addCleanup(patcher.stop)
@@ -32,7 +31,6 @@ class KeyboardTest(TestCase):
         self.ui.release(None, event(key))
 
     def test_vector_changes(self):
-        self.ui.backend = "servo"
         self.press("w")
         hold = self.ui.hold
         self.assertEqual(hold.velocity, (-25,0,0))
@@ -60,10 +58,6 @@ class KeyboardTest(TestCase):
 
     def test_yaw_keys(self):
         self.press("z")
-        self.assertIsNone(self.ui.hold)
-        self.release("z")
-        self.ui.backend = "servo"
-        self.press("z")
         hold = self.ui.hold
         self.assertEqual(hold.velocity, (0,0,0))
         self.assertEqual(hold.yaw_rate, 5)
@@ -89,7 +83,6 @@ class KeyboardTest(TestCase):
         self.assertEqual(self.worker.call_count, 1)
 
     def test_speed_toggle(self):
-        self.ui.backend = "servo"
         self.press("l")
         self.press("l")
         self.assertEqual(self.ui.speed, 5)
@@ -113,7 +106,6 @@ class KeyboardTest(TestCase):
         self.assertEqual(self.worker.call_count, 1)
 
     def test_vector_stop_and_gripper(self):
-        self.ui.backend = "servo"
         self.press("w")
         self.press("d")
         self.press("j")
@@ -125,7 +117,6 @@ class KeyboardTest(TestCase):
         self.assertEqual(self.worker.call_count, 1)
 
     def test_vector_lost_release(self):
-        self.ui.backend = "servo"
         self.ui.keys = Mock()
         self.ui.keys.pressed.side_effect = lambda code: code == ord("w")
         self.press("w")
@@ -136,33 +127,23 @@ class KeyboardTest(TestCase):
         self.ui.done("fault")
         self.assertIsNone(self.ui.hold)
 
+    def test_joint_backend(self):
+        ui = Keyboard(False)
+        self.assertEqual(ui.backend, "servoj")
+        try:
+            ui.press(None, event("z"))
+            ui.press(None, event("w"))
+            self.assertEqual(ui.hold.velocity, (-5.,0.,0.))
+            self.assertEqual(ui.hold.yaw_rate, 5.)
+            self.assertEqual(self.worker.call_count, 1)
+        finally:
+            ui.stop()
+            ui.done("stopped")
+            ui.window.destroy()
+
     def test_mapping(self):
-        for k, expected in zip("adwseq", [Delta(dy=-1), Delta(dy=1), Delta(dx=-1),
-                                         Delta(dx=1), Delta(dz=-1), Delta(dz=1)]):
-            self.assertEqual(KEYS[k], expected)
-
-    def test_immediate_switch(self):
-        self.press("d")
-        self.release("d")
-        self.press("w")
-        self.press("w")
-        self.assertEqual(self.worker.call_count, 1)
-        self.ui.done("D ended")
-        self.assertEqual(self.ui.held, ord("w"))
-        self.assertEqual(self.worker.call_args.kwargs["args"][0], Delta(dx=-1))
-        self.assertEqual(self.worker.call_count, 2)
-
-    def test_overlap_latest_only(self):
-        self.press("d")
-        self.press("w")
-        self.assertTrue(self.ui.hold.released)
-        self.press("s")
-        self.release("w")
-        self.ui.done("D ended")
-        self.release("d")
-        self.assertEqual(self.ui.held, ord("s"))
-        self.assertFalse(self.ui.hold.released)
-        self.assertEqual(self.worker.call_count, 2)
+        self.assertEqual(KEYS, {"a": (0,-1,0), "d": (0,1,0), "w": (-1,0,0),
+                                "s": (1,0,0), "e": (0,0,-1), "q": (0,0,1)})
 
     def test_released_while_braking(self):
         self.press("d")
@@ -190,8 +171,8 @@ class KeyboardTest(TestCase):
         self.press("w")
         self.release("w")
         self.press("w")
-        self.ui.done("first W ended")
-        self.assertEqual(self.ui.held, ord("w"))
+        self.assertFalse(self.ui.hold.released)
+        self.assertEqual(self.worker.call_count, 1)
 
     def test_timeout_cancels_switch(self):
         self.press("d")
@@ -204,6 +185,7 @@ class KeyboardTest(TestCase):
         self.press("d")
         self.press("j")
         self.assertFalse(self.ui.hold.released)
+        self.assertEqual(set(self.ui.directions.values()), {"d"})
         self.release("d")
         self.ui.done("D ended")
         self.assertIsNone(self.ui.hold)

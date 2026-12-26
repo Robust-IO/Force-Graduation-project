@@ -1,4 +1,4 @@
-"""FR5 V3.9.3 base-frame absolute ServoCart. One session follows a changing XYZ velocity and base-frame yaw rate."""
+"""FR5 V3.9.3 base-frame ServoJ and optional ServoCart. One session follows a changing XYZ velocity and base-frame yaw rate."""
 from collections import deque
 import http.client
 import math
@@ -7,6 +7,7 @@ import threading
 from time import monotonic
 
 from internal.fr5 import read_packet
+from internal.servo_joint import JointPath, experiment_angle
 from internal.feedback_stream import feedback_socket
 from internal.motion_stats import xyz_text
 from internal.relative_control import call, check_cancel, feedback, preflight
@@ -108,7 +109,7 @@ def yaw_ramp(current, desired):
     return current + max(-rate * PERIOD, min(rate * PERIOD, desired - current))
 
 
-def stream_velocity(hold, send, monitor=None):
+def stream_velocity(hold, send, monitor=None, *, angle_stats=None):
     velocity = ZERO
     yaw_rate = 0.
     due = monotonic()
@@ -125,7 +126,15 @@ def stream_velocity(hold, send, monitor=None):
             if limited != requested:
                 requested = ramp(velocity, limited)
         velocity = requested
+        if angle_stats is not None:
+            angle = angle_stats.start_angle + angle_stats.target_yaw
+            remaining = max(0., 90. - math.copysign(1., wz)*angle)
+            wz = math.copysign(min(abs(wz), math.sqrt(2 * (YAW_SPEED/.1) * remaining)), wz)
         yaw_rate = yaw_ramp(yaw_rate, wz)
+        if angle_stats is not None:
+            # Clamp the last increment without accumulating out-of-range targets.
+            remaining = max(0., 90. - math.copysign(1., yaw_rate)*angle)
+            yaw_rate = math.copysign(min(abs(yaw_rate), remaining/PERIOD), yaw_rate)
         if released and math.hypot(*velocity) < 1e-9 and abs(yaw_rate) < 1e-9:
             if stopped_at is None:
                 stopped_at = now
@@ -168,6 +177,8 @@ class Monitor:
         self.stream, self.stats = stream, stats
         self.sample = ZERO, ZERO
         self.start, self.count = preflight(stream, base_pose=True)
+        self.joints = None
+        self.joint_path = None
         self.last = monotonic()
         self.error = None
         self.finished = threading.Event()
@@ -187,9 +198,12 @@ class Monitor:
                 if packet[2] == self.count or now - self.last > FEEDBACK_TIMEOUT:
                     raise TimeoutError("伺服反馈未更新")
                 self.count = packet[2]
-                pose, idle = feedback(packet, jogging=True)
+                pose, idle = feedback(packet, moving=True)
                 if struct.unpack_from("<ii", packet, 432) != (0, 0):
                     raise RuntimeError("伺服中工具或工件坐标系变化")
+                self.joints = struct.unpack_from("<6d", packet, 16)
+                if self.joint_path:
+                    self.joint_path.check_joints(self.joints)
                 diff = tuple(pose[i] - self.start[i] for i in range(3))
                 target = self.stats.target_xyz
                 # Unwrap feedback around the commanded angle, never wrap a wire target.
@@ -256,8 +270,8 @@ class Monitor:
             raise TimeoutError("伺服反馈超时")
 
 
-def servo_velocity(ip, hold, stats):
-    """Run one ServoCart session. The producer updates a VelocityInput concurrently."""
+def servo_velocity(ip, hold, stats, *, joint=True):
+    """Run one Cartesian or joint servo session. The producer updates a VelocityInput concurrently."""
     if not isinstance(hold, VelocityInput):
         raise TypeError("伺服需要 VelocityInput")
     if stats.count or stats.target_xyz != ZERO or stats.target_yaw:
@@ -273,32 +287,48 @@ def servo_velocity(ip, hold, stats):
             return "松键早于启动，未发送运动指令"
         conn = http.client.HTTPConnection(ip, 20003, timeout=0.1)
 
-        def send(step):
+        def guard():
             monitor.check()
             hold.check()
+
+        def send(step):
+            guard()
             # Anchor every target to the same measured pose, independent of dropped setpoints.
             target = list(monitor.start)
             offset = tuple(a+b for a,b in zip(stats.target_xyz, step[:3]))
+            path = monitor.joint_path
             target[5] += stats.target_yaw + step[3]
-            if not -180 <= target[5] <= 180 or abs(step[3]) > YAW_SPEED * PERIOD + 1e-10:
+            if (not path and not -180 <= target[5] <= 180) or abs(step[3]) > YAW_SPEED * PERIOD + 1e-10:
                 raise ValueError("Rz 将越过 ±180° 表示边界或单周期转角超限，终止伺服")
             if not all(map(math.isfinite, offset)) or math.hypot(*step[:3]) > SPEED * PERIOD + 1e-10:
                 raise ValueError("伺服目标或单周期位移异常")
             for i in range(3):
                 target[i] += offset[i]
-            issued = monotonic()
-            # V3.9.3 wire order: gain vector before external axes. Never replay late setpoints.
-            call(conn, "ServoCart", 0, target, [1.] * 6, [0.] * 4, 0., 0., PERIOD, 0., 0.)
+            if path:
+                issued, elapsed = path.send(target, PERIOD, guard)
+                stats.kinematics.append(elapsed)
+            else:
+                issued = monotonic()
+                call(conn, "ServoCart", 0, target, [1.] * 6, [0.] * 4, 0., 0., PERIOD, 0., 0.)
             stats.sent(issued, step)
 
         monitor.reader.start()
         try:
+            if joint:
+                while monitor.joints is None:
+                    monitor.check()
+                    hold.check()
+                    monitor.finished.wait(.001)
+                stats.start_angle = experiment_angle(monitor.start)
+                monitor.joint_path = JointPath(conn, monitor.start, monitor.joints)
+                if hold.released:
+                    return "松键早于启动，未发送运动指令"
             monitor.check()
             hold.check()
             try:
                 call(conn, "ServoMoveStart")
                 try:
-                    stream_velocity(hold, send, monitor)
+                    stream_velocity(hold, send, monitor, angle_stats=stats if joint else None)
                 except InterruptedError:
                     if not hold.cancel.is_set():
                         raise

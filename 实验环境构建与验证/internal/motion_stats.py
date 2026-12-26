@@ -19,17 +19,17 @@ class MotionStats:
         self.pressed = pressed
         self.cpu_start = process_time()
         self.released = self.stopped = self.first = self.last = None
+        self.start_angle = None
         self.count = 0
-        self.distance = self.target = 0.
+        self.target = 0.
         self.peak_error = 0.
         self.target_xyz = self.actual_xyz = (0., 0., 0.)
         self.target_yaw = self.actual_yaw = 0.
-        self.vector = False
         self.limited = 0
         self.intervals = deque(maxlen=4096)
         self.rtts = deque(maxlen=4096)
+        self.kinematics = deque(maxlen=4096)
         self.checks = deque(maxlen=4096)
-        self.steps = deque(maxlen=4096)
         self.speeds = deque(maxlen=4096)
 
     def sent(self, start, increment):
@@ -39,14 +39,9 @@ class MotionStats:
             self.intervals.append(start - self.last)
         self.last = start
         self.count += 1
-        if isinstance(increment, tuple):
-            self.vector = True
-            self.target_xyz = tuple(x + dx for x, dx in zip(self.target_xyz, increment))
-            self.target += hypot(*increment[:3])
-            if len(increment) == 4:
-                self.target_yaw += increment[3]
-        else:
-            self.target += increment
+        self.target_xyz = tuple(x + dx for x, dx in zip(self.target_xyz, increment))
+        self.target += hypot(*increment[:3])
+        self.target_yaw += increment[3]
         self.rtts.append(monotonic() - start)
 
     def summary(self, preview=False):
@@ -57,26 +52,21 @@ class MotionStats:
         if self.intervals:
             parts.append(f"{1/mean(self.intervals):.1f} Hz")
         for label, samples in (("周期", self.intervals), ("RPC", self.rtts),
-                               ("前检", self.checks), ("单步", self.steps)):
+                               ("IK+FK", self.kinematics), ("前检", self.checks)):
             if samples and not (preview and label == "RPC"):
                 parts.append(f"{label} P50/95/99={percentiles(samples)} ms")
-        if self.vector:
-            parts.append(f"指令路径 {self.target:.3f} mm，目标 {xyz_text(self.target_xyz)}，ΔRz {self.target_yaw:+.3f}°")
-        else:
-            parts.append(f"指令合计 {self.target:+.3f} mm")
+        parts.append(f"指令路径 {self.target:.3f} mm，目标 {xyz_text(self.target_xyz)}，ΔRz {self.target_yaw:+.3f}°")
         if self.peak_error or self.limited:
             parts.append(f"峰值跟踪差 {self.peak_error:.3f} mm，限速 {self.limited} 周期")
         if self.stopped is not None:
-            if self.vector:
-                parts.append(f"实测 {xyz_text(self.actual_xyz)}，偏差 {dist(self.actual_xyz, self.target_xyz):.3f} mm，"
-                             f"ΔRz {self.actual_yaw:+.3f}°，角偏差 {self.actual_yaw-self.target_yaw:+.3f}°")
-            else:
-                parts.append(f"实测 {self.distance:+.3f} mm，偏差 {self.distance-self.target:+.3f} mm")
+            parts.append(f"实测 {xyz_text(self.actual_xyz)}，偏差 {dist(self.actual_xyz, self.target_xyz):.3f} mm，"
+                         f"ΔRz {self.actual_yaw:+.3f}°，角偏差 {self.actual_yaw-self.target_yaw:+.3f}°")
             if self.released is not None:
                 parts.append(f"松键至确认静止 {max(0, self.stopped-self.released)*1000:.1f} ms")
+        if self.start_angle is not None and not preview:
+            parts.append(f"实验角 {self.start_angle+self.actual_yaw:+.3f}°")
         if self.speeds:
-            name = "合速度" if self.vector else "轴速度"
-            parts.append(f"{name}均值/标准差 {mean(self.speeds):.2f}/{pstdev(self.speeds):.2f} mm/s")
+            parts.append(f"合速度均值/标准差 {mean(self.speeds):.2f}/{pstdev(self.speeds):.2f} mm/s")
         elapsed = monotonic() - self.pressed
         if elapsed > 0:
             parts.append(f"本进程 CPU {(process_time()-self.cpu_start)/elapsed*100:.1f}% 单核")
