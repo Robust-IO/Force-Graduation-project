@@ -58,6 +58,36 @@ class KeyboardTest(TestCase):
         self.assertIs(self.ui.hold, hold)
         self.assertEqual(self.worker.call_count, 1)
 
+    def test_yaw_keys(self):
+        self.press("z")
+        self.assertIsNone(self.ui.hold)
+        self.release("z")
+        self.ui.backend = "servo"
+        self.press("z")
+        hold = self.ui.hold
+        self.assertEqual(hold.velocity, (0,0,0))
+        self.assertEqual(hold.yaw_rate, 5)
+        self.press("j")
+        self.assertIs(self.ui.hold, hold)
+        self.press("w")
+        self.press("d")
+        self.press("l")
+        self.assertAlmostEqual(hypot(*hold.velocity), 5)
+        self.assertEqual(hold.yaw_rate, 5)
+        self.press("c")
+        self.assertEqual(hold.yaw_rate, 0)
+        self.assertFalse(hold.released)
+        self.release("z")
+        self.assertEqual(hold.yaw_rate, -5)
+        self.release("w")
+        self.release("d")
+        self.assertEqual(hold.velocity, (0,0,0))
+        self.assertEqual(hold.yaw_rate, -5)
+        self.release("c")
+        self.assertTrue(hold.released)
+        self.assertEqual(hold.yaw_rate, 0)
+        self.assertEqual(self.worker.call_count, 1)
+
     def test_speed_toggle(self):
         self.ui.backend = "servo"
         self.press("l")

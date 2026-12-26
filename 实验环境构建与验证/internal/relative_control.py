@@ -116,32 +116,48 @@ def check_robot(ip):
         return preflight(stream)
 
 
+def ready_gripper(port):
+    gripper.read(port)  # The first response after inactivity may report a prior communication fault.
+    state = gripper.read(port)
+    if not state.ready or state.moving:
+        raise RuntimeError(f"夹爪未就绪或运动中，检查使能及故障 {state}")
+    return state
+
+
+def run_gripper(port, target, cancel, timeout=2.):
+    if type(target) is not int or not 0 <= target <= 255:
+        raise ValueError("夹爪目标位置码越界")
+    check_cancel(cancel)
+    try:
+        gripper.write(port, 9, target << 8, 0x1010)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            cancel.wait(0.03)
+            check_cancel(cancel)
+            state = gripper.read(port)
+            if not state.ready:
+                raise RuntimeError(f"夹爪失去使能或故障 0x{state.fault:02x}")
+            if state.status >> 6 in (1, 2) and not state.moving:
+                return state
+            if not state.moving and abs(state.position - target) <= (0 if target == 0 else 1):
+                return state
+        raise TimeoutError("夹爪未确认到位")
+    except BaseException:
+        # Never send rACT to a reset device: it could initiate a homing cycle.
+        if gripper.read(port).ready:
+            gripper.write(port, 1)
+        raise
+
+
 def move_gripper(step, cancel, ip):
     with gripper.connect() as port:
-        gripper.read(port)  # First reply after inactivity may carry the previous communication fault.
-        target = gripper_target(gripper.read(port), step)
+        target = gripper_target(ready_gripper(port), step)
         check_robot(ip)
-        check_cancel(cancel)
-        try:
-            gripper.write(port, 9, target << 8, 0x1010)
-            deadline = time.monotonic() + 2
-            while time.monotonic() < deadline:
-                cancel.wait(0.03)
-                check_cancel(cancel)
-                state = gripper.read(port)
-                if not state.ready:
-                    raise RuntimeError(f"夹爪失去使能或故障 0x{state.fault:02x}")
-                if state.status >> 6 in (1, 2) and not state.moving:
-                    cancel.set()  # Prevent further held-key steps after contact.
-                    return f"检测到接触，位置码 {state.position}"
-                if not state.moving and abs(state.position - target) <= 1:
-                    return f"夹爪位置码 {state.position}，估计开度 {state.opening:.2f} mm"
-            raise TimeoutError("夹爪未确认到位")
-        except BaseException:
-            # Never send rACT to a reset device: it could initiate a homing cycle.
-            if gripper.read(port).ready:
-                gripper.write(port, 1)
-            raise
+        state = run_gripper(port, target, cancel)
+        if state.status >> 6 in (1, 2):
+            cancel.set()
+            return f"检测到接触，位置码 {state.position}"
+        return f"夹爪位置码 {state.position}，估计开度 {state.opening:.2f} mm"
 
 
 class Controller:

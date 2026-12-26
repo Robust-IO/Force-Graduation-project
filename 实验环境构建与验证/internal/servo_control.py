@@ -1,4 +1,4 @@
-"""FR5 V3.9.3 base-frame absolute ServoCart. One session follows a changing XYZ velocity."""
+"""FR5 V3.9.3 base-frame absolute ServoCart. One session follows a changing XYZ velocity and base-frame yaw rate."""
 from collections import deque
 import http.client
 import math
@@ -13,6 +13,8 @@ from internal.relative_control import call, check_cancel, feedback, preflight
 
 PERIOD = 0.008
 SPEED = 25.0            # mm/s
+YAW_SPEED = 5.0         # degrees/s, independent of translation speed
+YAW_ACCEL = 10.0        # degrees/s²
 ACCEL = 50.0            # mm/s²
 RELEASE_DECEL = SPEED / 0.1  # retain a 100 ms command ramp on release
 FEEDBACK_TIMEOUT = 0.05
@@ -54,33 +56,38 @@ def clamp_length(vector, maximum):
 
 
 class VelocityInput(Hold):
-    """Latest base-frame velocity in mm/s. Refresh from the input owner, never queue commands."""
+    """Latest base-frame XYZ (mm/s) and Rz rate (degrees/s). Refresh from the input owner, never queue commands."""
     def __init__(self):
         super().__init__()
         self.velocity = ZERO
+        self.yaw_rate = 0.
         self.lock = threading.Lock()
 
-    def update(self, vx, vy, vz, *, released=False):
+    def update(self, vx, vy, vz, wz=0., *, released=False):
         values = (vx, vy, vz)
         try:
-            valid = all(type(x) in (float, int) for x in values) and math.isfinite(math.hypot(*values))
+            valid = (all(type(x) in (float, int) for x in (*values, wz))
+                     and math.isfinite(math.hypot(*values)) and math.isfinite(wz))
         except OverflowError:
             valid = False
-        if not valid or type(released) is not bool or (released and any(values)):
+        if not valid or type(released) is not bool or (released and any((*values, wz))):
             self.cancel.set()
-            raise ValueError("XYZ 速度无效或松键时速度非零")
+            raise ValueError("XYZ 或 Rz 速度无效或松键时速度非零")
         with self.lock:
             if not self.released and monotonic() >= self.expires:
                 self.cancel.set()
                 return
             self.velocity = clamp_length(values, SPEED)
+            self.yaw_rate = max(-YAW_SPEED, min(YAW_SPEED, wz))
             self.released = released
             self.renew()
 
     def snapshot(self):
         with self.lock:
             self.check()
-            return (ZERO if self.released else self.velocity), self.released
+            if self.released:
+                return ZERO, 0., True
+            return self.velocity, self.yaw_rate, False
 
 
 def ramp(current, desired):
@@ -94,13 +101,21 @@ def ramp(current, desired):
     return clamp_length(tuple(x + d for x, d in zip(current, change)), SPEED)
 
 
+def yaw_ramp(current, desired):
+    if current * desired < 0:
+        desired = 0.
+    rate = YAW_ACCEL if abs(desired) > abs(current) else YAW_SPEED / .1
+    return current + max(-rate * PERIOD, min(rate * PERIOD, desired - current))
+
+
 def stream_velocity(hold, send, monitor=None):
     velocity = ZERO
+    yaw_rate = 0.
     due = monotonic()
     stopped_at = None
     while True:
         hold.cancel.wait(max(0., due - monotonic()))
-        desired, released = hold.snapshot()
+        desired, wz, released = hold.snapshot()
         now = monotonic()
         if now - due > 2 * PERIOD:
             raise TimeoutError("伺服周期严重超时")
@@ -110,14 +125,15 @@ def stream_velocity(hold, send, monitor=None):
             if limited != requested:
                 requested = ramp(velocity, limited)
         velocity = requested
-        if released and math.hypot(*velocity) < 1e-9:
+        yaw_rate = yaw_ramp(yaw_rate, wz)
+        if released and math.hypot(*velocity) < 1e-9 and abs(yaw_rate) < 1e-9:
             if stopped_at is None:
                 stopped_at = now
             if now - stopped_at >= SWITCH_GRACE:
                 return
         else:
             stopped_at = None
-        send(tuple(v * PERIOD for v in velocity))
+        send(tuple(v * PERIOD for v in (*velocity, yaw_rate)))
         due += PERIOD
         if due < now + 0.9 * PERIOD:
             due = now + PERIOD
@@ -161,7 +177,7 @@ class Monitor:
 
     def read(self):
         stable = deque()
-        history = deque([(self.last, ZERO)])
+        history = deque([(self.last, ZERO, 0.)])
         path = deque([(self.last, ZERO)])
         previous = ZERO
         try:
@@ -176,10 +192,18 @@ class Monitor:
                     raise RuntimeError("伺服中工具或工件坐标系变化")
                 diff = tuple(pose[i] - self.start[i] for i in range(3))
                 target = self.stats.target_xyz
-                history.append((now, diff))
+                # Unwrap feedback around the commanded angle, never wrap a wire target.
+                expected = self.stats.target_yaw
+                yaw = expected + ((pose[5] - self.start[5] - expected + 180) % 360 - 180)
+                history.append((now, diff, yaw))
                 while history[0][0] < now - PROGRESS_WINDOW:
                     history.popleft()
                 progress = clamp_length(tuple(x-y for x,y in zip(diff, history[0][1])), MAX_LAG_ALLOWANCE)
+                yaw_progress = clamp_length((yaw - history[0][2],), YAW_SPEED * .1)
+                yaw_gap = tracking_gap((expected,), (yaw,), yaw_progress)
+                if yaw_gap > .3:
+                    raise RuntimeError(f"Rz 跟踪越界，目标变化 {expected:+.3f}°，实际 {yaw:+.3f}°")
+                self.stats.actual_yaw = yaw
                 path.append((now, target))
                 while len(path) > 2 and path[1][0] < now - 0.20:
                     path.popleft()
@@ -187,7 +211,7 @@ class Monitor:
                 self.stats.peak_error = max(self.stats.peak_error, error)
                 if (tracking_gap(target, diff, progress) > TRACK_LIMIT
                         or (error > 0.2 and path_error(diff, (v for _,v in reversed(path))) > 0.2 + 1e-9)
-                        or any(abs((pose[i] - self.start[i] + 180) % 360 - 180) > 0.3 for i in range(3, 6))):
+                        or any(abs((pose[i] - self.start[i] + 180) % 360 - 180) > 0.3 for i in (3, 4))):
                     raise RuntimeError(f"伺服跟踪越界，实际 {xyz_text(diff)}，目标 {xyz_text(target)}")
                 if now - self.last >= 0.005:
                     self.stats.speeds.append(math.dist(diff, previous) / (now - self.last))
@@ -196,10 +220,10 @@ class Monitor:
                 self.last = now
                 if self.ended is not None and now > self.ended:
                     # FR5 can flag idle while measured TCP position is still settling.
-                    if not idle or error > FINAL_TOL:
+                    if not idle or error > FINAL_TOL or abs(yaw - expected) > .05:
                         stable.clear()
                         continue
-                    stable.append((now, diff))
+                    stable.append((now, (*diff, yaw)))
                     while len(stable) > 1 and now - stable[1][0] >= SETTLE_TIME:
                         stable.popleft()
                     if now - stable[0][0] >= SETTLE_TIME and all(
@@ -236,7 +260,7 @@ def servo_velocity(ip, hold, stats):
     """Run one ServoCart session. The producer updates a VelocityInput concurrently."""
     if not isinstance(hold, VelocityInput):
         raise TypeError("伺服需要 VelocityInput")
-    if stats.count or stats.target_xyz != ZERO:
+    if stats.count or stats.target_xyz != ZERO or stats.target_yaw:
         raise ValueError("每段伺服会话需独立的 MotionStats")
     hold.check()
     began = monotonic()
@@ -254,8 +278,11 @@ def servo_velocity(ip, hold, stats):
             hold.check()
             # Anchor every target to the same measured pose, independent of dropped setpoints.
             target = list(monitor.start)
-            offset = tuple(a+b for a,b in zip(stats.target_xyz, step))
-            if not all(map(math.isfinite, offset)) or math.hypot(*step) > SPEED * PERIOD + 1e-10:
+            offset = tuple(a+b for a,b in zip(stats.target_xyz, step[:3]))
+            target[5] += stats.target_yaw + step[3]
+            if not -180 <= target[5] <= 180 or abs(step[3]) > YAW_SPEED * PERIOD + 1e-10:
+                raise ValueError("Rz 将越过 ±180° 表示边界或单周期转角超限，终止伺服")
+            if not all(map(math.isfinite, offset)) or math.hypot(*step[:3]) > SPEED * PERIOD + 1e-10:
                 raise ValueError("伺服目标或单周期位移异常")
             for i in range(3):
                 target[i] += offset[i]
@@ -288,10 +315,11 @@ def servo_velocity(ip, hold, stats):
             monitor.ended = monotonic()
             if not monitor.still.wait(1):
                 raise TimeoutError(f"伺服结束后未确认收敛，目标 {xyz_text(stats.target_xyz)}，"
-                                   f"反馈 {xyz_text(stats.actual_xyz)}")
+                                   f"反馈 {xyz_text(stats.actual_xyz)}，Rz 目标变化 {stats.target_yaw:+.3f}°，"
+                                   f"实际变化 {stats.actual_yaw:+.3f}°")
             monitor.check()
             reason = "已取消并确认静止" if hold.cancel.is_set() else "松键"
-            return f"{reason} · 实测 {xyz_text(stats.actual_xyz)}"
+            return f"{reason} · 实测 {xyz_text(stats.actual_xyz)} · ΔRz {stats.actual_yaw:+.3f}°"
         finally:
             monitor.finished.set()
             conn.close()

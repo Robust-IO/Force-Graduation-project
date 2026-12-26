@@ -20,7 +20,8 @@ from .test_control import packet
 def simulator(hold, failure=None, axis=0):
     calls = []
     origin = (200., -50., 400.)
-    position = sc.ZERO
+    initial_yaw = 179.95 if failure == "boundary" else -20.
+    position = (*sc.ZERO, 0.)
     history = deque()
     stopped = threading.Event()
     done = threading.Event()
@@ -37,7 +38,7 @@ def simulator(hold, failure=None, axis=0):
             if method == "ServoCart":
                 # Nonzero start catches a displacement accidentally sent as a base pose.
                 if failure != "skip" or len(calls) % 4:
-                    position = tuple(x-y for x,y in zip(args[1], origin))
+                    position = (*[x-y for x,y in zip(args[1], origin)], args[1][5]-initial_yaw)
                 history.append((time.monotonic(), position))
                 if failure == "lost":
                     self.close_connection = True
@@ -49,7 +50,11 @@ def simulator(hold, failure=None, axis=0):
                                 180: (0,-25,0), 240: (0,0,0), 247: (-25,0,0)}
                     if len(calls) in schedule:
                         hold.update(*schedule[len(calls)], released=len(calls)==240)
-                if len(calls) == {"delay": 85, "long": 170, "blocked": 170, "turn": 290}.get(failure, 26):
+                if failure == "mix" and len(calls) == 85:
+                    hold.update(5., 0., 0., -5.)
+                if failure == "mix" and len(calls) == 160:
+                    hold.update(0., 0., 0., -5.)
+                if len(calls) == {"mix": 200, "yaw": 95, "yaw_stuck": 90, "delay": 85, "long": 170, "blocked": 170, "turn": 290}.get(failure, 26):
                     hold.update(0,0,0,released=True)
             elif method == "ServoMoveEnd":
                 stopped.set()
@@ -68,7 +73,7 @@ def simulator(hold, failure=None, axis=0):
 
         def feedback():
             count = 0
-            delayed = sc.ZERO
+            delayed = (*sc.ZERO, 0.)
             while not done.wait(.01):
                 if not hold.cancel.is_set():
                     hold.renew()
@@ -77,14 +82,17 @@ def simulator(hold, failure=None, axis=0):
                     continue
                 count = (count + 1) % 256
                 fault = int(moving and failure == "fault")
-                travel = position if failure != "lag" else sc.ZERO
-                if failure in ("delay", "early_idle", "long", "blocked", "turn"):
+                travel = position if failure != "lag" else (*sc.ZERO, 0.)
+                if failure in ("delay", "early_idle", "long", "blocked", "turn", "yaw", "mix"):
                     # Motion flags may say idle before the measured position catches up.
                     lag = {"delay": .135, "early_idle": .10}.get(failure, .08)
                     while history and time.monotonic() - history[0][0] >= lag:
                         delayed = history.popleft()[1]
-                    travel = (min(delayed[0],6.),0.,0.) if failure == "blocked" else delayed
+                    travel = (min(delayed[0],6.),0.,0.,0.) if failure == "blocked" else delayed
                 xyz = [a+b for a,b in zip(origin, travel)]
+                rz = initial_yaw if failure == "yaw_stuck" else initial_yaw + travel[3]
+                if failure == "yaw_residual" and stopped.is_set():
+                    rz += .1
                 if failure == "lateral" and moving:
                     xyz[0] += .18
                     xyz[1] -= .18
@@ -94,7 +102,7 @@ def simulator(hold, failure=None, axis=0):
                     xyz[axis] -= 0.2
                 try:
                     writer.sendall(packet(count, xyz, fault, 2 if moving else 1,
-                                          orientation=(179., 0., -20.), tool=int(failure == "tool")))
+                                          orientation=(179., 0., rz), tool=int(failure == "tool")))
                 except OSError:
                     return
 
@@ -140,6 +148,53 @@ class ServoTest(unittest.TestCase):
         self.assertTrue(any(x<0 for x,_,_ in steps[255:]))
         self.assertLess(math.dist(stats.actual_xyz,stats.target_xyz), 1e-6)
         print(result, stats.summary())
+
+    def test_yaw_only_and_combined(self):
+        for scenario, xyz in (("yaw", (0,0,0,5)), ("mix", (0,5,0,5))):
+            with self.subTest(scenario=scenario):
+                hold = sc.VelocityInput()
+                stats = MotionStats(time.monotonic())
+                with simulator(hold, scenario) as calls:
+                    drive(hold, stats, xyz)
+                self.assertEqual([name for name, _, _ in calls if name != "ServoCart"],
+                                 ["ServoMoveStart", "ServoMoveEnd"])
+                poses = [a[1] for _,a,_ in calls[1:-1]]
+                self.assertTrue(all(p[3:5] == [179., 0.] for p in poses))
+                rates = [(b[5]-a[5])/sc.PERIOD for a,b in zip(poses,poses[1:])]
+                self.assertAlmostEqual(max(rates), 5.)
+                self.assertAlmostEqual(rates[-1], 0.)
+                self.assertAlmostEqual(stats.actual_yaw, stats.target_yaw, places=4)
+                if scenario == "yaw":
+                    self.assertTrue(all(p[:3] == [200., -50., 400.] for p in poses))
+                    self.assertEqual(stats.target, 0.)
+                    self.assertGreater(stats.target_yaw, 2)
+                else:
+                    self.assertAlmostEqual(min(rates), -5.)
+                    self.assertTrue(any(a[1] != b[1] and a[5] != b[5] for a,b in zip(poses,poses[1:])))
+                    self.assertTrue(any(a[:3] == b[:3] and a[5] != b[5] for a,b in zip(poses,poses[1:])))
+
+    def test_yaw_guard(self):
+        for scenario, message in (("boundary","边界"), ("yaw_stuck","Rz 跟踪越界"),
+                                  ("yaw_residual","未确认收敛")):
+            with self.subTest(scenario=scenario):
+                hold = sc.VelocityInput()
+                with simulator(hold, scenario) as calls:
+                    with self.assertRaisesRegex((ValueError,RuntimeError,TimeoutError), message):
+                        drive(hold, MotionStats(time.monotonic()), (0,0,0,5))
+                self.assertEqual(calls[-1][0], "ServoMoveEnd")
+                self.assertTrue(all(-180 <= a[1][5] <= 180 for _,a,_ in calls[1:-1]))
+
+    def test_yaw_input(self):
+        hold = sc.VelocityInput()
+        hold.update(30,0,0,wz=-50)
+        self.assertEqual(hold.snapshot(), ((25.,0.,0.), -5., False))
+        hold.update(1,2,3)
+        self.assertEqual(hold.yaw_rate, 0.)
+        for wz in (math.inf, math.nan, True, "5"):
+            with self.assertRaises(ValueError):
+                sc.VelocityInput().update(0,0,0,wz=wz)
+        with self.assertRaises(ValueError):
+            hold.update(0,0,0,wz=1,released=True)
 
     def test_diagonal_drift(self):
         hold = sc.VelocityInput()

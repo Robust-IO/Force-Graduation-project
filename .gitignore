@@ -34,3 +34,8 @@ recordings/
 /相机支架设计/*.[sS][tT][eE][pP]
 /相机支架设计/*.[sS][tT][pP]
 /相机支架设计/*.pdf
+
+# Local pose snapshots and previous calibration
+/实验环境构建与验证/internal/docs/pose_before.*
+/实验环境构建与验证/internal/docs/pose_after.*
+/实验环境构建与验证/internal/start_pose.previous.json

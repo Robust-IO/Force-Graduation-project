@@ -64,7 +64,7 @@ def run_for(ms):
 key = SimpleNamespace(keyval=Gdk.KEY_w, hardware_keycode=25, state=0)
 space = SimpleNamespace(keyval=Gdk.KEY_space, hardware_keycode=65, state=0)
 with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.Controller.move") as move:
-    ui = Keyboard(False)
+    ui = Keyboard(False, "jog")
     ui.press(None, space)
     ui.press(None, key)
     assert ui.status.get_text() == "等待输入"
@@ -77,7 +77,8 @@ with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.
     assert ui.hold is None
     ui.window.destroy()
 
-    ui = Keyboard(False, "servo")
+    ui = Keyboard(False)
+    assert ui.backend == "servo" and not ui.live
     run_for(100)
     ui.press(None, key)
     active = ui.hold
@@ -112,6 +113,22 @@ d_key = SimpleNamespace(keyval=Gdk.KEY_d, hardware_keycode=40, state=0)
 with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.Controller.move") as move:
     ui = Keyboard(False, "servo")
     run_for(100)
+    z_key = SimpleNamespace(keyval=Gdk.KEY_z, hardware_keycode=52, state=0)
+    ui.press(None, z_key)
+    first = ui.hold
+    run_for(125)
+    assert ui.stats.target_yaw > 0 and ui.stats.target == 0
+    ui.press(None, key)
+    run_for(100)
+    assert ui.hold is first and ui.stats.target_xyz[0] < 0
+    ui.release(None, z_key)
+    run_for(140)
+    angle = ui.stats.target_yaw
+    run_for(60)
+    assert ui.hold is first and ui.stats.target_yaw == angle
+    ui.release(None, key)
+    run_for(260)
+    assert ui.hold is None
     for overlap in (False, True):
         ui.press(None, d_key)
         first = ui.hold

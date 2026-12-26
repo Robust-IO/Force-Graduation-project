@@ -12,9 +12,14 @@ from gi.repository import Gdk, GLib, Gtk
 
 from internal.motion_stats import MotionStats, xyz_text
 from internal.relative_control import Controller, Delta
-from internal.servo_control import Hold, INPUT_TIMEOUT, SPEED, VelocityInput, clamp_length, servo_velocity, stream_velocity
+from internal.servo_control import (
+    Hold, INPUT_TIMEOUT, SPEED, YAW_SPEED, VelocityInput, clamp_length,
+    servo_velocity, stream_velocity,
+)
 
+DEFAULT_BACKEND = "servo"
 LOW_SPEED = 5.0
+YAW_KEYS = {"z": YAW_SPEED, "c": -YAW_SPEED}
 KEYS = {
     "a": Delta(dy=-1), "d": Delta(dy=1),
     "s": Delta(dx=1), "w": Delta(dx=-1),
@@ -45,7 +50,7 @@ class KeyState:
 
 
 class Keyboard:
-    def __init__(self, live, backend="jog"):
+    def __init__(self, live, backend=DEFAULT_BACKEND):
         self.live, self.backend = live, backend
         self.control = Controller()
         self.keys = None
@@ -68,7 +73,7 @@ class Keyboard:
         if backend == "servo":
             self.show_speed()
             box.add(self.speed_label)
-        hint = ("多键合成 XYZ，松键减速"
+        hint = (f"多键合成 XYZ，松键减速    Z / C   +Rz / −Rz（{YAW_SPEED:g}°/s）"
                 if backend == "servo" else "每步 1 mm，长按连续点动")
         box.add(Gtk.Label(label=hint + "\nA / D   −Y / +Y       W / S   −X / +X       Q / E   +Z / −Z\n"
                                 "J / K   闭合 / 张开       空格停止       Esc 停止并退出"))
@@ -104,10 +109,10 @@ class Keyboard:
             if self.directions and not self.hold.cancel.is_set():
                 self.update_vector()
             return True
-        if key not in KEYS:
+        if key not in KEYS and not (self.backend == "servo" and key in YAW_KEYS):
             return True
-        code, delta = event.hardware_keycode, KEYS[key]
-        if self.backend == "servo" and not delta.opening:
+        code, delta = event.hardware_keycode, KEYS.get(key)
+        if self.backend == "servo" and (delta is None or not delta.opening):
             if self.hold and (self.hold.cancel.is_set() or not isinstance(self.hold, VelocityInput)):
                 return True
             self.directions[code] = key
@@ -118,7 +123,7 @@ class Keyboard:
             return True
         if self.hold:
             # Only switch arm directions. Never defer a gripper action.
-            if self.hold.cancel.is_set() or self.delta.opening or delta.opening:
+            if self.backend == "servo" or self.hold.cancel.is_set() or delta.opening or self.delta.opening:
                 return True
             if self.held is not None:
                 self.finish_hold()
@@ -129,20 +134,22 @@ class Keyboard:
         return True
 
     def update_vector(self):
-        axes = [KEYS[k] for k in set(self.directions.values())]
+        pressed = set(self.directions.values())
+        axes = [KEYS[k] for k in pressed if k in KEYS]
+        wz = sum(YAW_KEYS.get(k, 0.) for k in pressed)
         xyz = tuple(self.speed * sum(getattr(delta, axis) for delta in axes) for axis in ("dx", "dy", "dz"))
-        self.hold.update(*clamp_length(xyz, self.speed), released=not axes)
-        self.stats.released = None if axes else time.monotonic()
+        self.hold.update(*clamp_length(xyz, self.speed), wz=wz, released=not pressed)
+        self.stats.released = None if pressed else time.monotonic()
         label = "执行中" if self.live else "预演"
         keys = "+".join(k.upper() for k in self.directions.values())
         velocity = ", ".join(f"{x:+.1f}" for x in self.hold.velocity)
-        self.status.set_text(f"{label} {keys} · 目标速度 ({velocity}) mm/s" if keys else "松键减速")
+        self.status.set_text(f"{label} {keys} · 目标速度 ({velocity}) mm/s · Rz {wz:+.1f}°/s" if keys else "松键减速")
 
     def start(self, code, key, pressed):
         self.stats = MotionStats(pressed)
-        self.delta = delta = KEYS[key]
+        self.delta = delta = KEYS.get(key)
         self.last_tick = time.monotonic()
-        if self.backend == "servo" and not delta.opening:
+        if self.backend == "servo" and (delta is None or not delta.opening):
             self.hold = VelocityInput()
             self.update_vector()
         else:
@@ -228,7 +235,7 @@ class Keyboard:
                     message = servo_velocity(self.control.ip, hold, stats)
                 else:
                     stream_velocity(hold, lambda step: stats.sent(time.monotonic(), step))
-                    message = f"预演 {xyz_text(stats.target_xyz)}"
+                    message = f"预演 {xyz_text(stats.target_xyz)} · ΔRz {stats.target_yaw:+.3f}°"
             else:
                 message = self.steps(delta, hold, stats)
         except Exception as exc:
@@ -238,7 +245,7 @@ class Keyboard:
             print(f"[{self.backend} {'实机' if self.live else '预演'}] {stats.summary(preview=not self.live)}", flush=True)
             if stats.intervals:
                 message += f" · {(stats.count-1)/(stats.last-stats.first):.1f} Hz"
-        print(time.strftime("%H:%M:%S"), "Servo XYZ" if isinstance(hold, VelocityInput) else delta, message, flush=True)
+        print(time.strftime("%H:%M:%S"), "Servo XYZ+Rz" if isinstance(hold, VelocityInput) else delta, message, flush=True)
         GLib.idle_add(self.done, message)
 
     def done(self, message):
@@ -285,7 +292,7 @@ class Keyboard:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="允许按键控制真实设备，默认仅预演")
-    parser.add_argument("--backend", choices=["jog", "servo"], default="jog", help="默认 jog，servo 使用连续平移")
+    parser.add_argument("--backend", choices=["jog", "servo"], default=DEFAULT_BACKEND, help="默认 %(default)s，支持连续平移和绕 Z 旋转")
     args = parser.parse_args()
     ui = Keyboard(args.live, args.backend)
     for sig in (signal.SIGINT, signal.SIGTERM):

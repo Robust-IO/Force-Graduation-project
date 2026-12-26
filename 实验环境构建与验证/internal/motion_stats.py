@@ -23,6 +23,7 @@ class MotionStats:
         self.distance = self.target = 0.
         self.peak_error = 0.
         self.target_xyz = self.actual_xyz = (0., 0., 0.)
+        self.target_yaw = self.actual_yaw = 0.
         self.vector = False
         self.limited = 0
         self.intervals = deque(maxlen=4096)
@@ -41,7 +42,9 @@ class MotionStats:
         if isinstance(increment, tuple):
             self.vector = True
             self.target_xyz = tuple(x + dx for x, dx in zip(self.target_xyz, increment))
-            self.target += hypot(*increment)
+            self.target += hypot(*increment[:3])
+            if len(increment) == 4:
+                self.target_yaw += increment[3]
         else:
             self.target += increment
         self.rtts.append(monotonic() - start)
@@ -58,14 +61,15 @@ class MotionStats:
             if samples and not (preview and label == "RPC"):
                 parts.append(f"{label} P50/95/99={percentiles(samples)} ms")
         if self.vector:
-            parts.append(f"指令路径 {self.target:.3f} mm，目标 {xyz_text(self.target_xyz)}")
+            parts.append(f"指令路径 {self.target:.3f} mm，目标 {xyz_text(self.target_xyz)}，ΔRz {self.target_yaw:+.3f}°")
         else:
             parts.append(f"指令合计 {self.target:+.3f} mm")
         if self.peak_error or self.limited:
             parts.append(f"峰值跟踪差 {self.peak_error:.3f} mm，限速 {self.limited} 周期")
         if self.stopped is not None:
             if self.vector:
-                parts.append(f"实测 {xyz_text(self.actual_xyz)}，偏差 {dist(self.actual_xyz, self.target_xyz):.3f} mm")
+                parts.append(f"实测 {xyz_text(self.actual_xyz)}，偏差 {dist(self.actual_xyz, self.target_xyz):.3f} mm，"
+                             f"ΔRz {self.actual_yaw:+.3f}°，角偏差 {self.actual_yaw-self.target_yaw:+.3f}°")
             else:
                 parts.append(f"实测 {self.distance:+.3f} mm，偏差 {self.distance-self.target:+.3f} mm")
             if self.released is not None:
