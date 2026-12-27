@@ -1,0 +1,3 @@
+[submodule "FINEST"]
+	path = FINEST
+	url = https://github.com/Robust-IO/FINEST.git
