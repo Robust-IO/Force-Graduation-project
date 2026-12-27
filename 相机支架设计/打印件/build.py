@@ -10,7 +10,7 @@ import trimesh
 from scipy.spatial import ConvexHull
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = ROOT.parent / "FR5-wrist-1798274710743.json"
+SOURCE = ROOT.parent / "FR5-wrist-1798274710743-right.json"
 DEPTH = 25.05                        # D435i, front plane to rear mounting face
 SEAT = 5.5                           # M3x8 screw projects 2.5 mm past this seat
 M3 = 3.5
@@ -99,8 +99,10 @@ def shoe(c,i):
     return body.cut(*cuts).clean()
 
 
-def references(c):
+def references(c, i):
     def posed(part):
+        if i == 0:
+            part=part.rotate(O,(0,1,0),180)
         return part.rotate(O,X,-c['pitch']).translate((0,0,c['drop']))
     body=(cq.Workplane('XY').box(90,DEPTH,25).edges('|Y').fillet(12.4)
           .translate((0,DEPTH/2,0)).val())
@@ -149,7 +151,8 @@ def check_fit(p, bridge, wings):
     for i,c in enumerate(p['cams']):
         label='AB'[i]
         world=lambda obj: install(obj,c,i)
-        cam,usb,v1,v2=[world(o) for o in references(c)]
+        cam,usb,v1,v2=[world(o) for o in references(c,i)]
+        require(usb.Center().x > cam.Center().x, label+" USB not on the right")
         for o in (cam,usb,v1,v2):
             clear(bracket,o,label+' body, plug or vents')
         for k in keepouts+accessories:
@@ -169,7 +172,7 @@ def check_fit(p, bridge, wings):
             for k in keepouts+[cam,usb]:
                 clear(k,world(cylinder(x,y,-p['thick']-4,8,20)),'fastener clearance')
         angle=math.radians(c['yaw']+(180 if i==0 else 0))
-        shift=c['shift']-32.5
+        shift=c['shift'] - (32.5 if i else -32.5)
         rgb=(math.cos(angle)*shift+math.sin(angle)*c['radius'],math.sin(angle)*shift-math.cos(angle)*c['radius'],-c['drop'])
         direction=(-math.sin(angle)*cs, math.cos(angle)*cs,-sn)
         log.append(dict(side=label, rgb_xyz_mm=rgb, optical_axis=direction,
@@ -204,7 +207,8 @@ def verify_holes(assembly, p, checks):
             require(math.dist(tuple(-v for v in axis),ref['optical_axis'])<1e-6,'M3 axis mismatch')
         mid=[(x+y)/2 for x,y in zip(a[0],b[0])]
         yaw=math.radians(p['cams'][side]['yaw']+(180 if not side else 0))
-        right=(math.cos(yaw),math.sin(yaw),0)
+        sign=1 if side else -1
+        right=(sign*math.cos(yaw),sign*math.sin(yaw),0)
         optical=[x+(DEPTH+SEAT/2)*n-32.5*r for x,n,r in zip(mid,ref['optical_axis'],right)]
         require(math.dist(optical, ref['rgb_xyz_mm'])<1e-5,'RGB origin mismatch')
         ref['step_hole_spacing_mm']=pair
@@ -220,6 +224,17 @@ def build(path):
     for c in p["cams"]:
         require(0<c["pitch"]<70 and 0<c["usb"]<=40 and 50<c["radius"]<180 and
                 30<c["drop"]<150 and abs(c["yaw"])<=36 and abs(c["shift"])<46,'Invalid camera pose')
+    # Local camera right points along negative arm X on the inverted front camera.
+    front=p['cams'][0]
+    if front['lock']:
+        # Recompute from intrinsics so legacy JSON and new exports agree without double flipping.
+        fx,fy,cx,cy=((607.06641,606.63599,324.80930,242.53925) if p['swap']
+                     else (604.57666,603.76514,324.49603,256.94839))
+        dy=p['grip']-front['drop']
+        off=math.atan((cy-240)/fy)
+        front['pitch']=math.degrees(math.atan2(dy,front['radius'])-off)
+        front['shift']=32.5+(cx-320)*math.hypot(dy,front['radius'])*math.cos(off)/fx
+    front['shift']=-front['shift']
     names=['01_bridge','02_front_A','03_rear_B']
     pieces=[solid(plate(p),names[0])]+[solid(shoe(c,i),names[i+1]) for i,c in enumerate(p['cams'])]
     installed,checks,clearance=check_fit(p,pieces[0],pieces[1:])

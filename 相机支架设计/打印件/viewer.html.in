@@ -82,7 +82,7 @@ function select(id){
   parts.add(b);b.visible=id===1
   m.rotation.set(Math.PI/2,a,0,'YXZ')
   m.position.set(c.shift,id===2?-42:0,c.radius).applyAxisAngle(vec(0,1,0),a)
-  b.rotation.set(-rad*c.pitch,a,0,'YXZ')
+  b.rotation.set(-rad*c.pitch,a,i?0:Math.PI,'YXZ')
   b.position.set(c.shift,-c.drop,c.radius).applyAxisAngle(vec(0,1,0),a)
   if(id===3){
    m.rotation.set(-Math.PI/2,0,0,'YXZ')

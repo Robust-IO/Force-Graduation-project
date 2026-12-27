@@ -83,7 +83,8 @@ function project(cam,point){
 function center(p,cam,k){
  const dy=p.grip-cam.drop
  if(cam.lock){
-  const off=Math.atan((k.cy-240)/k.fy)
+  // A is rolled 180° about its optical axis, so its vertical principal-point correction reverses.
+  const off=(cam===p.cams[0]?-1:1)*Math.atan((k.cy-240)/k.fy)
   cam.pitch=Math.atan2(dy,cam.radius)/rad+off/rad
   cam.shift=32.5+(k.cx-320)*Math.hypot(dy,cam.radius)*Math.cos(off)/k.fx
  }
@@ -172,7 +173,10 @@ function makeScene(p){
   const c=p.cams[i], k=optics[p.swap?1-i:i], s=i?1:-1, color=i?warm:cyan, name=i?'B':'A'
   center(p,c,k)
   const arm=group(structure);arm.rotation.y=(i?0:Math.PI)+c.yaw*rad
-  const mount=group(arm,c.shift,-c.drop,c.radius);mount.rotation.x=-c.pitch*rad
+  // shift is measured in the camera's own right direction. Keep the arm upright.
+  const shift=s*c.shift
+  const mount=group(arm,shift,-c.drop,c.radius)
+  mount.rotation.set(-c.pitch*rad,0,i?0:Math.PI)
   const body=hit(group(mount),name+' 机身')
   round(body,alu,0,0,12.5,90,25,25,12.4)
   round(body,0x101820,0,0,-.05,88,23,.6,11.4)
@@ -196,14 +200,14 @@ function makeScene(p){
   if(c.elbow)cyl(connector,ink,45+c.usb-4,0,23,5,18,'z')
   const cx=45+c.usb, backZ=c.elbow?30:13
   const lead=group(wires);lead.rotation.copy(arm.rotation)
-  const w=group(lead,c.shift,-c.drop,c.radius);w.rotation.x=mount.rotation.x
-  const leadTube=cable(w,rubber,2.6,[[cx-(c.elbow?4:0),0,backZ],[cx+(c.elbow?-4:16),1,backZ+(c.elbow?16:1)],[cx+18,15,49],[cx+15,45,66],[30,68,82]])
+  const w=group(lead,shift,-c.drop,c.radius);w.rotation.x=mount.rotation.x
+  const leadTube=cable(w,rubber,2.6,[[s*(cx-(c.elbow?4:0)),0,backZ],[s*(cx+(c.elbow?-4:16)),1,backZ+(c.elbow?16:1)],[s*(cx+18),15,49],[s*(cx+15),45,66],[s*30,68,82]])
   leadTube.userData.usb=name
   const base=group(arm)
   const upper=p.thick/2
   const ribs=[]
   for(const dx of [-12,12]){
-   const x=c.shift+dx
+   const x=shift+dx
    const root=V(dx,upper,47).applyAxisAngle(V(0,1,0),-c.yaw*rad)
    const end=V(x,upper,bz)
    ribs.push([root,end])
@@ -218,11 +222,11 @@ function makeScene(p){
   }
   const r0=ribs[0][0].clone().lerp(ribs[0][1],.47),r1=ribs[1][0].clone().lerp(ribs[1][1],.47)
   hit(box(base,color,(r0.x+r1.x)/2,upper,(r0.z+r1.z)/2,25,8,6),name+' 腹板')
-  hit(box(base,color,c.shift,upper,bz,34,10,10),name+' 连接梁')
-  hit(box(base,color,c.shift,by,bz,32,7,10),name+' 下梁')
+  hit(box(base,color,shift,upper,bz,34,10,10),name+' 连接梁')
+  hit(box(base,color,shift,by,bz,32,7,10),name+' 下梁')
   const cam=place(mount,new T.PerspectiveCamera(),-32.5,0,0)
   projection(cam,k)
-  const anchor=place(arm,new T.Object3D(),c.shift,9,bz)
+  const anchor=place(arm,new T.Object3D(),shift,9,bz)
   camData.push({cam,anchor,k,color,name,s,mount,body})
  }
  scene.updateMatrixWorld(true)
