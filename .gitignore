@@ -14,7 +14,7 @@ __pycache__/
 # Local experiment outputs
 recordings/
 *.yuy2
-实验环境构建与验证/internal/docs/FR5_Z轴跟踪测试_*.csv
+机械臂运动控制/internal/docs/FR5_Z轴跟踪测试_*.csv
 
 # Wrist-mount source only: local references, assets and design exports
 /相机支架设计/picture/
@@ -36,6 +36,10 @@ recordings/
 /相机支架设计/*.pdf
 
 # Local pose snapshots and previous calibration
-/实验环境构建与验证/internal/docs/pose_before.*
-/实验环境构建与验证/internal/docs/pose_after.*
-/实验环境构建与验证/internal/start_pose.previous.json
+/机械臂运动控制/internal/docs/pose_before.*
+/机械臂运动控制/internal/docs/pose_after.*
+/机械臂运动控制/internal/start_pose.previous.json
+/机械臂运动控制/internal/start_pose.json
+
+#幻尔机械臂资料
+幻尔SO-ARM101机械臂资料

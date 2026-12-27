@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import http.client
 import math
 import socket
+import struct
 import threading
 import time
 import unittest
@@ -20,7 +21,8 @@ from .test_control import packet
 def simulator(hold, failure=None, axis=0):
     calls = []
     origin = (200., -50., 400.)
-    joint = failure in ("joint", "jump")
+    teleop = failure in ("teleop", "force_trip", "no_ft")
+    joint = teleop or failure in ("joint", "jump")
     initial_yaw = 179.95 if joint or failure == "boundary" else -20.
     position = (*sc.ZERO, 0.)
     history = deque()
@@ -43,12 +45,14 @@ def simulator(hold, failure=None, axis=0):
                 result = [0]+[-175.,175.]*6
             elif method == "GetInverseKinRef":
                 yaw = (args[1][5]-initial_yaw+180)%360-180
-                result = [0]+[0.]*5+[-yaw if failure != "jump" or not yaw else 90.]
+                xyz = [(x-y)/10 for x,y in zip(args[1], origin)] if teleop else [0.]*3
+                result = [0,*xyz,0.,0.,-yaw if failure != "jump" or not yaw else 90.]
             elif method == "GetForwardKin":
-                result = [0,*origin,180.,0.,(initial_yaw-args[0][5]+180)%360-180]
+                xyz = [x+10*q for x,q in zip(origin,args[0])] if teleop else origin
+                result = [0,*xyz,180.,0.,(initial_yaw-args[0][5]+180)%360-180]
             elif method == "ServoJ":
-                position = (*sc.ZERO, -args[0][5])
-                if position[3] >= .2:
+                position = (*(10*q for q in args[0][:3]), -args[0][5])
+                if not teleop and position[3] >= .2:
                     hold.update(0,0,0,released=True)
             elif method == "ServoCart":
                 # Nonzero start catches a displacement accidentally sent as a base pose.
@@ -89,7 +93,7 @@ def simulator(hold, failure=None, axis=0):
             count = 0
             delayed = (*sc.ZERO, 0.)
             while not done.wait(.01):
-                if not hold.cancel.is_set():
+                if not teleop and not hold.cancel.is_set():
                     hold.renew()
                 moving = len(calls) > 1 and not stopped.is_set()
                 if moving and failure == "stale":
@@ -115,8 +119,14 @@ def simulator(hold, failure=None, axis=0):
                 if failure == "residual" and stopped.is_set():
                     xyz[axis] -= 0.2
                 try:
-                    writer.sendall(packet(count, xyz, fault, 2 if moving else 1,
-                                          orientation=(180. if joint else 179., 0., (rz+180)%360-180), tool=int(failure == "tool")))
+                    frame = packet(count, xyz, fault, 2 if moving else 1,
+                                   orientation=(180. if joint else 179., 0., (rz+180)%360-180), tool=int(failure == "tool"))
+                    if teleop and failure != "no_ft":
+                        frame[548] = 1
+                        force = 20. if failure == "force_trip" and hold.stats.count > 3 else 1.
+                        struct.pack_into("<d", frame, 452, force)
+                        frame[-2:] = struct.pack("<H", sum(frame[:-2]) % 65536)
+                    writer.sendall(frame)
                 except OSError:
                     return
 

@@ -1,5 +1,6 @@
 """FR5 V3.9.3 base-frame ServoJ and optional ServoCart. One session follows a changing XYZ velocity and base-frame yaw rate."""
 from collections import deque
+from contextlib import nullcontext
 import http.client
 import math
 import struct
@@ -173,7 +174,8 @@ def path_error(actual, path):
 
 class Monitor:
     """Read 100 Hz feedback independently of the command loop and latch faults."""
-    def __init__(self, stream, stats):
+    def __init__(self, stream, stats, on_packet=None):
+        self.on_packet = on_packet
         self.stream, self.stats = stream, stats
         self.sample = ZERO, ZERO
         self.start, self.count = preflight(stream, base_pose=True)
@@ -201,6 +203,8 @@ class Monitor:
                 pose, idle = feedback(packet, moving=True)
                 if struct.unpack_from("<ii", packet, 432) != (0, 0):
                     raise RuntimeError("伺服中工具或工件坐标系变化")
+                if self.on_packet:
+                    self.on_packet(packet)
                 self.joints = struct.unpack_from("<6d", packet, 16)
                 if self.joint_path:
                     self.joint_path.check_joints(self.joints)
@@ -270,7 +274,7 @@ class Monitor:
             raise TimeoutError("伺服反馈超时")
 
 
-def servo_velocity(ip, hold, stats, *, joint=True):
+def servo_velocity(ip, hold, stats, *, joint=True, on_packet=None, active=None):
     """Run one Cartesian or joint servo session. The producer updates a VelocityInput concurrently."""
     if not isinstance(hold, VelocityInput):
         raise TypeError("伺服需要 VelocityInput")
@@ -280,7 +284,7 @@ def servo_velocity(ip, hold, stats, *, joint=True):
     began = monotonic()
     with feedback_socket(ip) as sock, sock.makefile("rb") as stream:
         sock.settimeout(FEEDBACK_TIMEOUT)
-        monitor = Monitor(stream, stats)
+        monitor = Monitor(stream, stats, on_packet)
         stats.checks.append(monotonic() - began)
         hold.check()
         if hold.released:
@@ -328,7 +332,8 @@ def servo_velocity(ip, hold, stats, *, joint=True):
             try:
                 call(conn, "ServoMoveStart")
                 try:
-                    stream_velocity(hold, send, monitor, angle_stats=stats if joint else None)
+                    with active(monitor) if active else nullcontext():
+                        stream_velocity(hold, send, monitor, angle_stats=stats if joint else None)
                 except InterruptedError:
                     if not hold.cancel.is_set():
                         raise

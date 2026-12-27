@@ -14,6 +14,10 @@ pixi run test
 
 依赖和任务统一在 [pixi.toml](../pixi.toml) 管理。新增依赖用 `pixi add 包名`，也可以编辑清单后运行 `pixi install`，将清单与锁文件一起保存。若要直接运行脚本，先在项目根目录运行 `pixi shell`，再进入实验目录。图形界面仍需系统提供显示服务，设备访问权限由宿主机管理。
 
+## SO-101 主从遥操作
+
+默认 `pixi run teleop` 只读主臂、预演目标。实机先用 `pixi run teleop --live --arm-only` 仅测 FR5，再用 `pixi run teleop --live` 联动已使能的 EPG40。单次只运行一个控制端。实机按住 F 才会接合，松 F 减速，空格中止，L 切换精调和粗调。开始前请读 [预演与实机验收说明](internal/docs/SO101主臂预演.md)。本版本只经离线模拟验证，尚未接入采集。
+
 ## 真实数据采集
 
 录制程序和 `recordings/` 已移至 [真实数据采集](../真实数据采集/readme.md)。在根目录运行 `pixi run record`，使用前请关闭直读看板或切换至采集旁路。
@@ -49,6 +53,9 @@ pixi run python reset.py --live  # 确认路径和全开空间安全后单独执
 
 | 命令 | 用途 |
 |---|---|
+| `pixi run teleop` | SO-101 主臂只读采样与主从映射预演。 |
+| `pixi run teleop --live --arm-only` | F 接合时跟随 XYZ 和 J5→Rz，不打开 EPG 串口。 |
+| `pixi run teleop --live` | F 接合时同时控制 FR5 和 EPG40，未使能的夹爪会阻止接合。 |
 | `pixi run dashboard` | 直读关节、原始六维力、夹爪开度和三路彩色预览，显示频率及异常。见 [看板说明](internal/docs/看板使用.md)。 |
 | `pixi run dashboard --passive` | 只检查采集心跳。3 秒预警、6 秒超时。 |
 | `pixi run init-gripper` | 输入 INIT 后可能触发夹爪全行程寻位。先清空夹持区，避免夹手或释放工件。 |

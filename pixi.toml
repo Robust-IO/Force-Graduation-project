@@ -6,6 +6,7 @@ platforms = ["linux-64"]
 version = "0.1.0"
 
 [tasks]
+teleop = { cmd = "python teleop_control.py", cwd = "机械臂运动控制" }
 dashboard = { cmd = "python dashboard.py", cwd = "机械臂运动控制" }
 keyboard = { cmd = "python keyboard_control.py", cwd = "机械臂运动控制" }
 init-gripper = { cmd = "python init_gripper.py", cwd = "机械臂运动控制" }
@@ -13,6 +14,7 @@ record = { cmd = "python record.py", cwd = "真实数据采集" }
 test = "python -B -m unittest discover -s 机械臂运动控制/internal/tests -t 机械臂运动控制"
 
 [dependencies]
+numpy = ">=2,<3"
 python = "3.12.*"
 pyserial = ">=3.5,<4"
 pygobject = ">=3.58.2,<4"
@@ -23,6 +25,9 @@ gst-plugins-base = ">=1.28.10,<2"
 gst-plugins-good = ">=1.28.10,<2"
 xorg-libx11 = ">=1.8.14,<2"
 gcc = ">=16.2.0,<16.3"
+
+[pypi-dependencies]
+feetech-servo-sdk = "==1.0.0"
 
 [feature.cad.dependencies]
 python = "3.12.*"
