@@ -28,6 +28,8 @@ class MotionStats:
         self.limited = 0
         self.intervals = deque(maxlen=4096)
         self.rtts = deque(maxlen=4096)
+        self.ik = deque(maxlen=4096)
+        self.fk = deque(maxlen=4096)
         self.kinematics = deque(maxlen=4096)
         self.checks = deque(maxlen=4096)
         self.speeds = deque(maxlen=4096)
@@ -52,6 +54,7 @@ class MotionStats:
         if self.intervals:
             parts.append(f"{1/mean(self.intervals):.1f} Hz")
         for label, samples in (("周期", self.intervals), ("RPC", self.rtts),
+                               ("IK", self.ik), ("FK", self.fk),
                                ("IK+FK", self.kinematics), ("前检", self.checks)):
             if samples and not (preview and label == "RPC"):
                 parts.append(f"{label} P50/95/99={percentiles(samples)} ms")

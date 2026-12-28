@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from internal.so101_fk import ORIGINS, VIRTUAL_TCP_MM, virtual_tcp
+from internal.so101_fk import ORIGINS, VIRTUAL_TCP_MM, tcp_pose, virtual_tcp
 
 
 def rotate(point, axis, angle):
@@ -48,6 +48,29 @@ class FKTest(unittest.TestCase):
         rotated = np.array(virtual_tcp((90,20,-40,50,0))) - pivot
         self.assertAlmostEqual(np.linalg.norm(initial), np.linalg.norm(rotated), places=10)
         np.testing.assert_allclose(rotated, (initial[1], -initial[0], initial[2]), atol=.003)
+
+    def test_leveled_sideways_and_roll(self):
+        for tilt in (0, 10, 20):
+            def pose(pan, roll):
+                return tcp_pose((pan, 0, 0, 90-tilt, roll))
+            start, a, measured_tilt = pose(-5,-5)
+            side, b, _ = pose(5,5)
+            spin, c, _ = pose(-5,25)
+            _, d, _ = pose(5,-5)
+            self.assertAlmostEqual(measured_tilt, tilt, delta=.001)
+            self.assertGreater(math.dist(start, side), 33)
+            self.assertAlmostEqual(b, a, places=6)
+            self.assertEqual(spin, start)
+            self.assertAlmostEqual((c-a+180)%360-180, 30, places=6)
+            self.assertAlmostEqual((d-a+180)%360-180, -10, places=6)
+
+    def test_tilt_guard_preserves_position(self):
+        for q4 in (0, -90):
+            q = (0,0,0,q4,0)
+            xyz, yaw, tilt = tcp_pose(q)
+            self.assertIsNone(yaw)
+            self.assertGreater(tilt, 60)
+            np.testing.assert_allclose(xyz, reverse_point_fk(q), atol=1e-10)
 
     def test_invalid_input(self):
         for joints in (None, (), (0,)*6, (0,0,0,0,math.nan),

@@ -14,16 +14,18 @@ import xmlrpc.client
 
 from internal import servo_control as sc
 from internal.motion_stats import MotionStats
+from internal.fr5_prediction import joints
 from .test_control import packet
 
 
 @contextmanager
 def simulator(hold, failure=None, axis=0):
     calls = []
-    origin = (200., -50., 400.)
     teleop = failure in ("teleop", "force_trip", "no_ft")
+    origin = (-410., -144., 360.) if teleop else (200., -50., 400.)
     joint = teleop or failure in ("joint", "jump")
     initial_yaw = 179.95 if joint or failure == "boundary" else -20.
+    initial_q = joints(origin, initial_yaw) if teleop else (0.,)*6
     position = (*sc.ZERO, 0.)
     history = deque()
     stopped = threading.Event()
@@ -46,12 +48,13 @@ def simulator(hold, failure=None, axis=0):
             elif method == "GetInverseKinRef":
                 yaw = (args[1][5]-initial_yaw+180)%360-180
                 xyz = [(x-y)/10 for x,y in zip(args[1], origin)] if teleop else [0.]*3
-                result = [0,*xyz,0.,0.,-yaw if failure != "jump" or not yaw else 90.]
+                offsets = (*xyz, 0., 0., -yaw if failure != "jump" or not yaw else 90.)
+                result = [0, *(a+b for a,b in zip(initial_q, offsets))]
             elif method == "GetForwardKin":
-                xyz = [x+10*q for x,q in zip(origin,args[0])] if teleop else origin
-                result = [0,*xyz,180.,0.,(initial_yaw-args[0][5]+180)%360-180]
+                xyz = [x+10*(q-q0) for x,q,q0 in zip(origin,args[0],initial_q)] if teleop else origin
+                result = [0,*xyz,180.,0.,(initial_yaw-args[0][5]+initial_q[5]+180)%360-180]
             elif method == "ServoJ":
-                position = (*(10*q for q in args[0][:3]), -args[0][5])
+                position = (*(10*(q-q0) for q,q0 in zip(args[0][:3],initial_q)), initial_q[5]-args[0][5])
                 if not teleop and position[3] >= .2:
                     hold.update(0,0,0,released=True)
             elif method == "ServoCart":
@@ -122,6 +125,8 @@ def simulator(hold, failure=None, axis=0):
                     frame = packet(count, xyz, fault, 2 if moving else 1,
                                    orientation=(180. if joint else 179., 0., (rz+180)%360-180), tool=int(failure == "tool"))
                     if teleop and failure != "no_ft":
+                        struct.pack_into("<6d", frame, 16, *(q+v/10 for q,v in zip(initial_q, travel[:3])),
+                                         *initial_q[3:5], initial_q[5]-travel[3])
                         frame[548] = 1
                         force = 20. if failure == "force_trip" and hold.stats.count > 3 else 1.
                         struct.pack_into("<d", frame, 452, force)

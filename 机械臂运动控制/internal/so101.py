@@ -7,7 +7,8 @@ from time import monotonic
 
 import scservo_sdk as sdk
 
-from internal.so101_fk import virtual_tcp
+from internal.so101_fk import tcp_pose
+from internal.servo_joint import wrap
 
 PORT = "/dev/serial/by-id/usb-1a86_USB_Single_Serial_5C4C125593-if00"
 CALIBRATION = (Path.home() / ".cache/huggingface/lerobot/calibration/teleoperators"
@@ -66,6 +67,8 @@ class Sample:
     degrees: tuple
     xyz: tuple
     opening: float  # 0..1, larger means more open
+    tcp_yaw: float | None
+    tilt: float
 
 
 class Decoder:
@@ -74,6 +77,7 @@ class Decoder:
         self.reverse_trigger = reverse_trigger
         self.previous = None
         self.roll = 0.
+        self.yaw = None
 
     def decode(self, raw):
         if len(raw) != 6 or any(type(x) is not int or not 0 <= x < 4096 for x in raw):
@@ -95,7 +99,11 @@ class Decoder:
         opening = min(1., max(0., (raw[5] - lo) / (hi - lo)))
         if self.reverse_trigger:
             opening = 1. - opening
-        return Sample(stamp, raw, tuple(angles), virtual_tcp(angles), opening)
+        xyz, yaw, tilt = tcp_pose(angles)
+        if yaw is not None and self.yaw is not None:
+            yaw = self.yaw + wrap(yaw - self.yaw)
+        self.yaw = yaw
+        return Sample(stamp, raw, tuple(angles), xyz, opening, yaw, tilt)
 
 
 @contextmanager

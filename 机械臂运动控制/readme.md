@@ -16,7 +16,34 @@ pixi run test
 
 ## SO-101 主从遥操作
 
-默认 `pixi run teleop` 只读主臂、预演目标。实机先用 `pixi run teleop --live --arm-only` 仅测 FR5，再用 `pixi run teleop --live` 联动已使能的 EPG40。单次只运行一个控制端。实机按住 F 才会接合，松 F 减速，空格中止，L 切换精调和粗调。开始前请读 [预演与实机验收说明](internal/docs/SO101主臂预演.md)。本版本只经离线模拟验证，尚未接入采集。
+默认 `pixi run teleop` 只读主臂、预演目标。位置取 J5 轴心上的虚拟 TCP，Rz 默认取整条主臂的倾斜校正偏航。用 `pixi run teleop --mapping wrist` 对照原来的 J5 独立滚转映射。实机先用 `pixi run teleop --live --arm-only` 仅测 FR5，再用 `pixi run teleop --live` 联动已使能的 EPG40。单次只运行一个控制端。实机按住 F 才会接合，松 F 减速，空格中止，L 切换精调（XYZ ×0.3，Rz ×1）和粗调（XYZ ×1.5，Rz ×1）。跟随器使用速度前馈与位置反馈，理想目标、已确认指令和从臂反馈分别显示。按住 F 停手后仍可能短暂补跟，松 F 清空目标并减速。开始前请读 [预演与实机验收说明](internal/docs/SO101主臂预演.md)。本次改动只经离线模拟验证，尚未接入数据集采集。
+
+预演和实机都可以用 `--fine-scale 0.3 --coarse-scale 1.5` 指定本次倍率。已验证 `step3` 后可显式选择 `--stage final`（精调 35 mm/s、8°/s）。使用 `--stage trial` 时，两档均限制在 35 mm/s、8°/s，工具 0 法兰 Z 上界为 540 mm。省略级别仍为 baseline。默认法兰范围已按起点附近的单轴净空扩大，接合前请核对[调试范围与限速](internal/docs/SO101主臂预演.md#调试范围与限速)。
+
+新控制器使用 `--stage adaptive`，旧 `tracking` 保留对照，不传参数仍为 `baseline`。明天先按[独立轨迹控制器验收说明](internal/docs/SO101主臂预演.md#adaptive-独立轨迹控制器)做空载、小幅、仅 FR5 的检查。新控制器在饱和时会舍弃部分运动量，手柄回到起点后从臂可能存在偏移。尚未进行该控制器的实机验收。
+
+```bash
+pixi run teleop-compare --feedback                        # 完全离线，读取已有 CSV
+pixi run teleop --stage adaptive                          # 只读主臂，查看几何映射
+pixi run teleop --stage adaptive --live --arm-only --full-trace  # 允许 FR5 运动
+```
+
+`pixi run teleop --stage tracking` 可预演上一版。精调和粗调的上层平移请求上限分别为 70 和 150 mm/s，Rz 请求上限均为 45°/s。补跟和制动约束使实际发令上限约为 36.40 mm/s 和 8.33°/s，关节或反馈限速可能进一步降低速度。保留 trial 的实机工作范围。使用 `pixi run teleop-benchmark --stage tracking` 对比原始输入需求和限幅后的模拟指令。
+
+## 单独记录 SO-101 操作速度
+
+退出占用 SO-101 串口的程序（包括遥操作和预演窗口）。只连接幻尔 SO-101 即可，不需要 FR5、夹爪或相机。看到“开始记录”后直接用手移动幻尔机械臂，无需按 F。程序只读主臂寄存器，核对标定和力矩关闭状态，不向任何机械臂发送运动指令。
+
+```bash
+pixi run so101-speed                  # 默认记录 60 秒，Ctrl+C 可提前保存
+pixi run so101-speed --seconds 90     # 自定义记录时长
+```
+
+按自然操作速度做三轴平移、正反向旋转和组合运动，动作间短暂停顿。手腕尽量保持朝下。原始位姿使用与遥操作相同的 J5 轴心虚拟 TCP、倾斜校正偏航，保留 SO-101 自身基坐标，不乘精调或粗调倍率。没有离合、跟随误差或从臂限速导致的记录中断。
+
+每次生成一个 `机械臂运动控制/so101_speeds/so101_*.csv`，已排除在 Git 外。按约 100 Hz 逐行写入，终端每秒显示一次进度。保留本机单调时间、相对时间、采样间隔、原始编码器 j1～j6、J5 角、腕轴倾角、master_x/y/z（mm）和连续 master_yaw（°）。vx/vy/vz、合速度 speed_mm_s 及有符号角速度 rz_deg_s 使用最近 6 个采样间隔的实际时长 window_s（约 60 ms）计算。
+
+起始窗口不足时速度留空。倾角超过 60° 时继续记录 XYZ，偏航留空。偏航恢复或采样间隔超过 30 ms 时开启新的 yaw_segment，不跨段计算角速度。串口读取异常会终止记录，保留已写入的样本。
 
 ## 真实数据采集
 
@@ -54,8 +81,14 @@ pixi run python reset.py --live  # 确认路径和全开空间安全后单独执
 | 命令 | 用途 |
 |---|---|
 | `pixi run teleop` | SO-101 主臂只读采样与主从映射预演。 |
-| `pixi run teleop --live --arm-only` | F 接合时跟随 XYZ 和 J5→Rz，不打开 EPG 串口。 |
+| `pixi run so101-speed` | 只读 SO-101，独立记录 XYZ、Rz 和操作速度，不连接 FR5。 |
+| `pixi run teleop --live --arm-only` | F 接合时跟随 XYZ 和所选偏航输入，不打开 EPG 串口。 |
 | `pixi run teleop --live` | F 接合时同时控制 FR5 和 EPG40，未使能的夹爪会阻止接合。 |
+| `pixi run teleop --live --arm-only --stage trial --full-trace` | 两档测试，保存全程诊断。先预演并确认扩展高度的现场净空。 |
+| `pixi run teleop --live --arm-only --stage final --full-trace` | 新版精调实机测试，记录完整轨迹，不打开夹爪串口。 |
+| `pixi run teleop --live --arm-only --full-trace` | 实机仅控制 FR5，每次接合记录全程诊断 CSV。去掉 `--arm-only` 会联动夹爪。 |
+| `pixi run teleop-benchmark` | 使用最近的 SO-101 测速 CSV 离线比较精调与粗调，不连接设备。 |
+| `pixi run teleop-replay` | 离线分析最近一次保存的遥操作会话或故障。可追加 CSV 绝对路径。详见[故障诊断](internal/docs/SO101主臂预演.md#故障诊断)。 |
 | `pixi run dashboard` | 直读关节、原始六维力、夹爪开度和三路彩色预览，显示频率及异常。见 [看板说明](internal/docs/看板使用.md)。 |
 | `pixi run dashboard --passive` | 只检查采集心跳。3 秒预警、6 秒超时。 |
 | `pixi run init-gripper` | 输入 INIT 后可能触发夹爪全行程寻位。先清空夹持区，避免夹手或释放工件。 |

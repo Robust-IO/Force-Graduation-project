@@ -7,6 +7,10 @@ version = "0.1.0"
 
 [tasks]
 teleop = { cmd = "python teleop_control.py", cwd = "机械臂运动控制" }
+so101-speed = { cmd = "python so101_speed.py", cwd = "机械臂运动控制" }
+teleop-replay = { cmd = "python -m internal.teleop_trace", cwd = "机械臂运动控制" }
+teleop-compare = { cmd = "python -m internal.teleop_compare", cwd = "机械臂运动控制" }
+teleop-benchmark = { cmd = "python -m internal.teleop_benchmark", cwd = "机械臂运动控制" }
 dashboard = { cmd = "python dashboard.py", cwd = "机械臂运动控制" }
 keyboard = { cmd = "python keyboard_control.py", cwd = "机械臂运动控制" }
 init-gripper = { cmd = "python init_gripper.py", cwd = "机械臂运动控制" }

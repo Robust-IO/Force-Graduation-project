@@ -14,13 +14,14 @@ from internal.motion_stats import MotionStats, xyz_text
 from internal.fr5 import IP
 from internal.relative_control import move_gripper
 from internal.servo_control import (
-    Hold, INPUT_TIMEOUT, SPEED, YAW_SPEED, VelocityInput, clamp_length,
+    Hold, INPUT_TIMEOUT, MotionLimits, VelocityInput, clamp_length,
     servo_velocity, stream_velocity,
 )
 
 DEFAULT_BACKEND = "servoj"
+KEYBOARD_LIMITS = MotionLimits(speed=25., yaw_speed=5., accel=50., yaw_accel=10., decel=250., yaw_decel=50.)
 LOW_SPEED = 5.0
-YAW_KEYS = {"z": YAW_SPEED, "c": -YAW_SPEED}
+YAW_KEYS = {"z": KEYBOARD_LIMITS.yaw_speed, "c": -KEYBOARD_LIMITS.yaw_speed}
 KEYS = {"a": (0,-1,0), "d": (0,1,0), "s": (1,0,0), "w": (-1,0,0),
         "q": (0,0,1), "e": (0,0,-1)}
 GRIPPER_KEYS = {"j": -1, "k": 1}
@@ -65,14 +66,14 @@ class Keyboard:
         self.status.set_max_width_chars(55)
         mode = "实机模式" if live else "预演模式 · 不访问设备"
         box.add(Gtk.Label(label=f"{mode}   ·   {backend.upper()}"))
-        self.speed = LOW_SPEED if backend == "servoj" else SPEED
+        self.speed = LOW_SPEED if backend == "servoj" else KEYBOARD_LIMITS.speed
         if backend == "servoj":
             self.angle_label = Gtk.Label(label="实验角范围 ±90° · " + ("等待反馈" if live else "预演假设起始角 0°"))
             box.add(self.angle_label)
         self.speed_label = Gtk.Label()
         self.show_speed()
         box.add(self.speed_label)
-        hint = f"多键合成 XYZ，松键减速    Z / C   +Rz / −Rz（{YAW_SPEED:g}°/s）"
+        hint = f"多键合成 XYZ，松键减速    Z / C   +Rz / −Rz（{KEYBOARD_LIMITS.yaw_speed:g}°/s）"
         box.add(Gtk.Label(label=hint + "\nA / D   −Y / +Y       W / S   −X / +X       Q / E   +Z / −Z\n"
                                 "J / K   闭合 / 张开       空格停止       Esc 停止并退出"))
         box.add(self.status)
@@ -83,7 +84,7 @@ class Keyboard:
         self.window.show_all()
 
     def show_speed(self):
-        gear = "高速" if self.speed == SPEED else "低速"
+        gear = "高速" if self.speed == KEYBOARD_LIMITS.speed else "低速"
         self.speed_label.set_markup(f"<b>{gear} · {self.speed:g} mm/s</b>    L 切换速度")
 
     def press(self, _, event):
@@ -102,7 +103,7 @@ class Keyboard:
         if self.closing or self.stop_held:
             return True
         if key == "l":
-            self.speed = LOW_SPEED if self.speed == SPEED else SPEED
+            self.speed = LOW_SPEED if self.speed == KEYBOARD_LIMITS.speed else KEYBOARD_LIMITS.speed
             self.show_speed()
             if self.directions and not self.hold.cancel.is_set():
                 self.update_vector()
@@ -137,7 +138,7 @@ class Keyboard:
         self.stats = MotionStats(self.last_tick)
         step = GRIPPER_KEYS.get(key)
         if step is None:
-            self.hold = VelocityInput()
+            self.hold = VelocityInput(KEYBOARD_LIMITS)
             self.update_vector()
         else:
             self.held = code

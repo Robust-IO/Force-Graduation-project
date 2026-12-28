@@ -19,6 +19,7 @@ ORIGINS = (
     ((5.55112e-17, -0.0611, 0.0181), (1.5708, 0.0486795, 3.14159)),
 )
 VIRTUAL_TCP_MM = (0., 0., -67.46695884)
+MAX_TILT_DEG = 60.0
 
 
 def _rotation(rpy):
@@ -34,8 +35,8 @@ def _rotation(rpy):
 _FIXED = tuple((np.array(xyz) * 1000, _rotation(rpy)) for xyz, rpy in ORIGINS)
 
 
-def virtual_tcp(joints_deg):
-    """Return XYZ in mm for the wrist-axis projection of the leader handle."""
+def tcp_pose(joints_deg):
+    """Return wrist-axis XYZ (mm), leveled handle heading and tilt (degrees)."""
     try:
         if len(joints_deg) != 5 or any(isinstance(q, (bool, str)) for q in joints_deg):
             raise ValueError("需要五个有限关节角，单位为度")
@@ -50,4 +51,17 @@ def virtual_tcp(joints_deg):
         position += rotation @ xyz
         rotation = rotation @ fixed @ _rotation((0., 0., math.radians(float(angle) % 360)))
     point = position + rotation @ VIRTUAL_TCP_MM
-    return tuple(float(x) for x in point)
+    xyz = tuple(float(x) for x in point)
+    # Local -Z points down in the working pose. Level the wrist, keeping XYZ unchanged.
+    tilt = math.degrees(math.acos(float(np.clip(rotation[2, 2], -1., 1.))))
+    if tilt > MAX_TILT_DEG:
+        return xyz, None, tilt
+    # Z twist of R (horizontal polar factor), with the handle pointing along local -X.
+    heading = math.degrees(math.atan2(rotation[0, 1] - rotation[1, 0],
+                                      -rotation[0, 0] - rotation[1, 1]))
+    return xyz, heading, tilt
+
+
+def virtual_tcp(joints_deg):
+    """Position remains defined even when leveled yaw is unavailable."""
+    return tcp_pose(joints_deg)[0]

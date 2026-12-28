@@ -37,24 +37,40 @@ def experiment_angle(start):
 
 
 class JointPath:
-    def __init__(self, conn, start, joints):
+    def __init__(self, conn, start, joints, *, trace=None):
         self.conn = conn
+        self.trace = trace
+        self.seq = 0
         self.q = numbers(joints, 6)
         version = request(conn, "GetSoftwareVersion")
         if version[:3] != [0, 'FR5-V1-002(V6.0)', 'v3.9.3']:
             raise RuntimeError(f"ServoJ 控制器版本不匹配 {version}")
         self.limits = query(conn, "GetJointSoftLimitDeg", 1, size=12)
-        self.solve(start, .03)
+        self.timing = {}
+        began = monotonic()
+        try:
+            self.solve(start, .03)
+        finally:
+            if trace is not None:
+                trace.add("kinematics", began, seq=0, status="preflight",
+                          check_ms=(monotonic()-began)*1000, **self.timing)
+
+    def timed_query(self, key, method, *args):
+        began = monotonic()
+        try:
+            return query(self.conn, method, *args)
+        finally:
+            self.timing[key] = (monotonic() - began) * 1000
 
     def solve(self, pose, max_step=MAX_JOINT_STEP):
         target = list(numbers(pose, 6))
         target[5] = wrap(target[5])
-        q = query(self.conn, "GetInverseKinRef", 0, target, list(self.q))
+        q = self.timed_query("ik_ms", "GetInverseKinRef", 0, target, list(self.q))
         for i, (prev, value) in enumerate(zip(self.q, q)):
             lo, hi = self.limits[2*i:2*i+2]
             if not lo+3 < value < hi-3 or abs(value-prev) > max_step:
                 raise RuntimeError(f"J{i+1} 逆解跳变或接近限位 {prev:.4f} → {value:.4f}")
-        fk = query(self.conn, "GetForwardKin", list(q))
+        fk = self.timed_query("fk_ms", "GetForwardKin", list(q))
         if math.dist(fk[:3], target[:3]) > .05 or any(abs(wrap(a-b)) > .05 for a,b in zip(fk[3:],target[3:])):
             raise RuntimeError("ServoJ 正解回算偏差超限")
         return q
@@ -64,12 +80,30 @@ class JointPath:
             raise RuntimeError("实际关节与 ServoJ 指令偏差超限")
 
     def send(self, target, period, guard):
+        self.seq += 1
+        self.timing = {}
         began = monotonic()
-        q = self.solve(target)
-        guard()
-        issued = monotonic()
-        if issued - began > period:
-            raise TimeoutError("逆解和正解检查超过伺服周期，未发送过期目标")
-        call(self.conn, "ServoJ", list(q), [0.] * 4, 0., 0., period, 0., 0., 0)
-        self.q = q
-        return issued, issued - began
+        status = "check_failed"
+        try:
+            q = self.solve(target)
+            guard()
+            issued = monotonic()
+            self.timing["check_ms"] = (issued - began) * 1000
+            if issued - began > period:
+                status = "timeout"
+                raise TimeoutError(
+                    f"逆解和正解检查超过伺服周期，未发送过期目标 · 指令 #{self.seq} "
+                    f"IK {self.timing['ik_ms']:.3f} ms，FK {self.timing['fk_ms']:.3f} ms，"
+                    f"含检查 {self.timing['check_ms']:.3f} ms，预算 {period*1000:g} ms")
+            status = "rpc_failed"
+            try:
+                call(self.conn, "ServoJ", list(q), [0.] * 4, 0., 0., period, 0., 0., 0)
+            finally:
+                self.timing["servo_ms"] = (monotonic() - issued) * 1000
+            self.q = q
+            status = "ok"
+            return issued, issued - began
+        finally:
+            if self.trace is not None:
+                self.timing.setdefault("check_ms", (monotonic() - began) * 1000)
+                self.trace.add("kinematics", began, seq=self.seq, status=status, **self.timing)
