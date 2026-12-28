@@ -39,3 +39,51 @@ build-mount = { cmd = "python build.py", cwd = "相机支架设计/打印件" }
 
 [environments]
 cad = { features = ["cad"], no-default-feature = true }
+finest = { features = ["finest"], no-default-feature = true }
+
+[feature.finest.dependencies]
+python = "3.11.*"
+pip = "*"
+setuptools = "<82"
+
+[feature.finest.activation.env]
+PYTHONDONTWRITEBYTECODE = "1"
+MUJOCO_GL = "egl"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+WANDB_MODE = "disabled"
+FINEST_OUTPUT_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/01_FINEST原生验证/outputs"
+FINEST_DATA_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/01_FINEST原生验证/outputs/data"
+FINEST_MODEL_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/01_FINEST原生验证/outputs/models"
+FINEST_CACHE_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/01_FINEST原生验证/outputs/cache"
+
+[feature.finest.pypi-dependencies]
+numpy = "==1.26.4"
+scipy = ">=1.15,<2"
+pydantic = ">=2.12,<3"
+pyyaml = ">=6,<7"
+hydra-core = "==1.3.2"
+omegaconf = "==2.3.0"
+rich = ">=14,<16"
+loguru = ">=0.7,<1"
+msgpack = ">=1,<2"
+websockets = ">=15,<16"
+gymnasium = "==1.0.0"
+dm-robotics-transformations = "==0.6.0"
+zarr = ">=2.18,<3"
+numcodecs = ">=0.12,<0.16"
+av = "*"
+imageio = { version = "*", extras = ["ffmpeg"] }
+matplotlib = "==3.11.0"
+wandb = ">=0.19.1"
+mujoco = "==3.4.0"
+torch = { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.12.1%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl#sha256=04cd8b002c03dd6a246fbb4ae5abf1edd42adf0a9929ad82162c973e5737b5ac" }
+stable-baselines3 = "==2.9.0"
+sb3-contrib = "==2.9.0"
+pytest = ">=8,<10"
+ruff = ">=0.9"
+h5py = ">=3.10"
+
+[feature.finest.tasks]
+finest-view = { cmd = "python ../仿真搭建与数据生成/01_FINEST原生验证/show_usb.py --viewer-only --viewer-seconds 0", cwd = "FINEST", env = { MUJOCO_GL = "glfw" } }
+finest-check = { cmd = "python ../仿真搭建与数据生成/01_FINEST原生验证/summarize.py", cwd = "FINEST" }
