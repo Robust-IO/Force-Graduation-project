@@ -104,12 +104,13 @@ def ready_gripper(port):
     return state
 
 
-def run_gripper(port, target, cancel, timeout=2.):
+def run_gripper(port, target, cancel, timeout=2., *, force=gripper.OPEN_FORCE):
     if type(target) is not int or not 0 <= target <= 255:
         raise ValueError("夹爪目标位置码越界")
+    params = gripper.motion_word(force)
     check_cancel(cancel)
     try:
-        gripper.write(port, 9, target << 8, 0x1010)
+        gripper.write(port, 9, target << 8, params)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             cancel.wait(0.03)
@@ -129,12 +130,13 @@ def run_gripper(port, target, cancel, timeout=2.):
         raise
 
 
-def move_gripper(step, cancel, ip):
+def move_gripper(step, cancel, ip, *, close_force=gripper.CLOSE_FORCE):
     with gripper.connect() as port:
         target = gripper_target(ready_gripper(port), step)
         check_robot(ip)
-        state = run_gripper(port, target, cancel)
+        force = close_force if step < 0 else gripper.OPEN_FORCE
+        state = run_gripper(port, target, cancel, force=force)
         if state.status >> 6 in (1, 2):
             cancel.set()
-            return f"检测到接触，位置码 {state.position}"
+            return f"检测到接触，位置码 {state.position}，力码 {force}，gCU {state.current_raw}"
         return f"夹爪位置码 {state.position}，估计开度 {state.opening:.2f} mm"

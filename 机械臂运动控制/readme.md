@@ -98,6 +98,8 @@ pixi run python reset.py --live  # 确认路径和全开空间安全后单独执
 | `pixi run python reset.py`（在实验目录下） | 只读预检。加 `--live` 后自动复位并全开夹爪。 |
 | `pixi run record` | 独立采集 10 秒观测，支持旁路看板。 |
 
+键盘与 SO-101 遥操作默认使用闭合力码 64，张开力码和速度码均为 16。键盘可用 `--grip-force 32`、`48` 或 `64` 覆盖本次 J 闭合力码，详见[试握说明](internal/docs/键盘控制.md#对比-usb-抓取时的闭合力)。
+
 键盘 W/S 对应 −X/+X，A/D 对应 −Y/+Y，Q/E 对应 +Z/−Z，J/K 闭合或张开夹爪。Servo 支持多轴速度合成，Z / C 控制 Rz 增大或减小（5°/s），可与平移同时使用。L 仅切换平移速度 25 和 5 mm/s，默认 ServoJ 低速，可用 `--backend servo` 显式选择 ServoCart 高速。松键减速，空格请求停止，Esc 退出。长按无累计行程上限，需确保运动范围净空、实体急停可用。软件没有环境避障功能。
 
 ## 硬件与验证进度

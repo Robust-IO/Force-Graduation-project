@@ -9,6 +9,18 @@ import serial
 
 PORT = "/dev/serial/by-id/usb-FTDI_FT231X_USB_UART_D30JJBJZ-if00-port0"
 
+SPEED = 16
+OPEN_FORCE = 16
+CLOSE_FORCE = 64
+TRIAL_FORCES = (32, 48, 64)
+
+
+def motion_word(force):
+    # EPG 0x03EA: force in the high byte, speed in the low byte.
+    if type(force) is not int or force not in (OPEN_FORCE, CLOSE_FORCE, *TRIAL_FORCES):
+        raise ValueError("夹爪力参数不在允许范围内")
+    return (force << 8) | SPEED
+
 
 @contextmanager
 def connect():
@@ -51,6 +63,7 @@ class State:
     status: int
     position: int
     fault: int
+    current_raw: int = 0
 
     @property
     def ready(self):
@@ -70,14 +83,14 @@ class State:
             return "Error", f"故障 0x{self.fault:02x}   {raw}"
         if not self.ready:
             return "Warning", f"未完成使能，开度未知   {raw}"
-        return "OK", f"估计开度 {self.opening:.2f} mm   {self.opening * 2.5:.1f}%   {raw}"
+        return "OK", f"gCU {self.current_raw} · {self.opening:.2f} mm ({self.opening * 2.5:.1f}%) · {raw}"
 
 
 def read(port):
     reply = exchange(port, bytes.fromhex("09 04 07 d0 00 03"), 11)
     if reply[2] != 6:
         raise OSError("夹爪响应长度错误")
-    return State(*reply[4:7])
+    return State(*reply[4:8])
 
 
 def write(port, *words):

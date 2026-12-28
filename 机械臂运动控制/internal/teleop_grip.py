@@ -56,7 +56,8 @@ def follow(port, target, guard, stop, report):
                         # Set before write so a lost reply still triggers a stop attempt.
                         pending = command
                         deadline = monotonic() + TIMEOUT
-                        gripper.write(port, 9, command << 8, 0x1010)
+                        force = gripper.CLOSE_FORCE if direction > 0 else gripper.OPEN_FORCE
+                        gripper.write(port, 9, command << 8, gripper.motion_word(force))
                         blocked = 0
             stop.wait(PERIOD)
     finally:

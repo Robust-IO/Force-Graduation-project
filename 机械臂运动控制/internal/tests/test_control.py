@@ -62,6 +62,38 @@ class ControlTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, f"帧 3.*{name}=4"):
                     rc.feedback(bad, moving=moving)
 
+    def test_keyboard_force_trials(self):
+        from keyboard_control import GRIPPER_KEYS, Keyboard
+        from internal.servo_control import Hold
+
+        def reply(body):
+            return body + gripper.crc16(body)
+
+        ready = reply(bytes.fromhex("09 04 06 00 31 80 00 00 00"))
+        ack = reply(bytes.fromhex("09 10 03 e8 00 03"))
+        for force in (32, 48, 64):
+            for key, position, status in (("j", 134, 0xb9), ("k", 122, 0x79)):
+                with self.subTest(force=force, key=key):
+                    port = Mock()
+                    port.write.side_effect = len
+                    contact = reply(bytes([9, 4, 6, 0, status, 128, 0, 73, 0]))
+                    port.read.side_effect = [ready, ready, ack, contact]
+                    hold = Hold()
+                    ui = Mock(live=True, grip_force=force)
+                    self.feed(packet(1) + packet(2))
+                    with patch.object(gripper, "connect", return_value=nullcontext(port)):
+                        message = Keyboard.steps(ui, GRIPPER_KEYS[key], hold)
+                    self.assertTrue(hold.cancel.is_set())
+                    self.assertIn("gCU 73", message)
+                    writes = [c.args[0] for c in port.write.call_args_list if c.args[0][1] == 16]
+                    params = bytes([position, 0, force if key == "j" else 16, 16])
+                    self.assertEqual(writes, [reply(bytes.fromhex("09 10 03 e8 00 03 06 00 09") + params)])
+
+    def test_invalid_gripper_force(self):
+        for force in (0, 24, 33, 65, 255, 48., True):
+            with self.assertRaises(ValueError):
+                gripper.motion_word(force)
+
     def test_epg(self):
         self.assertEqual(gripper.crc16(b"123456789"), b"\x37\x4b")
         port = Mock()
@@ -84,7 +116,7 @@ class ControlTest(unittest.TestCase):
             read.side_effect = [state, state, gripper.State(0xf9, 134, 0)]
             self.feed(packet(1) + packet(2))
             rc.move_gripper(-1, threading.Event(), rc.IP)
-            write.assert_called_once_with(port, 9, 134 << 8, 0x1010)
+            write.assert_called_once_with(port, 9, 134 << 8, 0x4010)
 
 
 if __name__ == "__main__":

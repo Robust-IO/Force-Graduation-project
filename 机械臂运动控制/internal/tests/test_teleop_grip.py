@@ -31,7 +31,7 @@ class FollowTests(unittest.TestCase):
     def test_latest_and_steps(self):
         ready = lambda p: gripper.State(0xf9, p, 0)
         commands = self.run_follow([ready(100), ready(103), ready(100)], [0., 40., 40.])
-        self.assertEqual(commands, [(9,103<<8,0x1010),(9,100<<8,0x1010),
+        self.assertEqual(commands, [(9,103<<8,0x4010),(9,100<<8,0x1010),
                                     (9,97<<8,0x1010),(1,)])
 
     def test_contact_blocks_until_reverse(self):
@@ -40,7 +40,7 @@ class FollowTests(unittest.TestCase):
                                     gripper.State(0xb9,101,0),
                                     gripper.State(0xb9,101,0)],
                                    [0.,0.,0.,40.])
-        self.assertEqual(commands, [(9,103<<8,0x1010),(9,98<<8,0x1010),(1,)])
+        self.assertEqual(commands, [(9,103<<8,0x4010),(9,98<<8,0x1010),(1,)])
 
     def test_preexisting_contact_on_reengagement(self):
         touching = gripper.State(0xb9, 100, 0)
@@ -65,7 +65,7 @@ class FollowTests(unittest.TestCase):
     def test_release_stops_pending(self):
         commands = self.run_follow([gripper.State(0xf9,100,0),gripper.State(0x39,101,0)],
                                    [0.,None])
-        self.assertEqual(commands, [(9,103<<8,0x1010),(1,)])
+        self.assertEqual(commands, [(9,103<<8,0x4010),(1,)])
 
     def test_invalid_and_unready(self):
         for v in (float('nan'), -1., 41., True):
@@ -88,7 +88,7 @@ class FollowTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "FR5 stale"):
                 tg.follow(None, lambda: 0., guard, stop, lambda _: None)
             self.assertEqual([c.args[1:] for c in write.call_args_list],
-                             [(9,103<<8,0x1010),(1,)])
+                             [(9,103<<8,0x4010),(1,)])
 
     def test_timeout_and_lost_reply(self):
         with self.assertRaises(TimeoutError):
@@ -100,7 +100,7 @@ class FollowTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 tg.follow(None, lambda: 0., lambda: None, stop, lambda _: None)
             self.assertEqual([c.args[1:] for c in write.call_args_list],
-                             [(9,103<<8,0x1010),(1,)])
+                             [(9,103<<8,0x4010),(1,)])
 
 
 if __name__ == "__main__":

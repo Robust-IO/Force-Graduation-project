@@ -10,6 +10,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
+from internal import gripper
 from internal.motion_stats import MotionStats, xyz_text
 from internal.fr5 import IP
 from internal.relative_control import move_gripper
@@ -49,7 +50,8 @@ class KeyState:
 
 
 class Keyboard:
-    def __init__(self, live, backend=DEFAULT_BACKEND):
+    def __init__(self, live, backend=DEFAULT_BACKEND, grip_force=gripper.CLOSE_FORCE):
+        self.grip_force = grip_force
         self.live, self.backend = live, backend
         self.keys = None
         if live and Gdk.Display.get_default().__gtype__.name == "GdkX11Display":
@@ -73,6 +75,7 @@ class Keyboard:
         self.speed_label = Gtk.Label()
         self.show_speed()
         box.add(self.speed_label)
+        box.add(Gtk.Label(label=f"夹爪力码   J 闭合 {grip_force}   K 张开 {gripper.OPEN_FORCE}   速度码 {gripper.SPEED}"))
         hint = f"多键合成 XYZ，松键减速    Z / C   +Rz / −Rz（{KEYBOARD_LIMITS.yaw_speed:g}°/s）"
         box.add(Gtk.Label(label=hint + "\nA / D   −Y / +Y       W / S   −X / +X       Q / E   +Z / −Z\n"
                                 "J / K   闭合 / 张开       空格停止       Esc 停止并退出"))
@@ -204,7 +207,7 @@ class Keyboard:
         repeat_at = time.monotonic() + 0.3
         while True:
             hold.check()
-            result = move_gripper(step, hold.cancel, IP)
+            result = move_gripper(step, hold.cancel, IP, close_force=self.grip_force)
             while not hold.released and not hold.cancel.is_set() and time.monotonic() < repeat_at:
                 hold.cancel.wait(0.005)
             if hold.released or hold.cancel.is_set():
@@ -268,8 +271,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="允许按键控制真实设备，默认仅预演")
     parser.add_argument("--backend", choices=["servo", "servoj"], default=DEFAULT_BACKEND, help="默认 %(default)s，servo 使用 ServoCart")
+    parser.add_argument("--grip-force", type=int, choices=gripper.TRIAL_FORCES, default=gripper.CLOSE_FORCE,
+                        help="本次 J 闭合力码，默认 %(default)s")
     args = parser.parse_args()
-    ui = Keyboard(args.live, args.backend)
+    ui = Keyboard(args.live, args.backend, args.grip_force)
     for sig in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, ui.close)
     try:
