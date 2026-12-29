@@ -35,16 +35,16 @@ def set_start_pose(live=False):
         return
     reset.verify_unchanged(initial, reset.read_start())
     save_start(goal, joints)
-    print(f"新起点已保存至 {reset.START}，保持夹爪状态", flush=True)
+    print(f"新起点已保存至 {reset.START}，停稳后将闭合夹爪，接触即完成", flush=True)
     try:
-        reset.move_to_target(initial, target, duration)
+        reset.reset_live(initial, target, duration)
     except BaseException:
-        print("未确认到位。新起点已保存，请检查设备和实际位姿。", flush=True)
+        print("复位未完成。新起点已保存，请检查机器人位姿和夹爪状态。", flush=True)
         raise
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="通过预检后更新起点，并调整机械臂姿态")
+    parser.add_argument("--live", action="store_true", help="更新起点并调整姿态，停稳后闭合夹爪，接触即完成")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     set_start_pose(parser.parse_args().live)

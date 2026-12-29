@@ -147,17 +147,19 @@ class ResetTest(unittest.TestCase):
                 reset.reset_live(initial, target, 4)
             write.assert_not_called()
             execute.side_effect = None
-            read.side_effect = [closed]*4 + [opened]
+            contact = reset.gripper.State(0xb9, 108, 0)
+            read.side_effect = [opened]*4 + [closed]
             reset.reset_live(initial, target, 4)
-            self.assertEqual(write.call_args.args[1:], (9,0,0x1010))
+            self.assertEqual(write.call_args.args[1:], (9, 255 << 8, 0x4010))
             execute.reset_mock()
-            read.side_effect = [closed]*4 + [opened]
+            read.side_effect = [opened]*4 + [contact]
             reset.reset_live((target,), target, 0.8)
             execute.assert_not_called()
-            self.assertEqual(write.call_count,2)
-            read.side_effect = [opened]*4
-            reset.reset_live((target,), target, 0.8)
-            self.assertEqual(write.call_count,2)
-            read.side_effect = [closed]*4 + [reset.gripper.State(0x79,100,0)]
-            with self.assertRaisesRegex(RuntimeError, "未确认夹爪全开"):
+            self.assertEqual(write.call_count, 2)
+            for state in (closed, contact):
+                read.side_effect = [state]*4
+                reset.reset_live((target,), target, 0.8)
+            self.assertEqual(write.call_count, 2)
+            read.side_effect = [opened]*4 + [reset.gripper.State(0x79,100,0)]
+            with self.assertRaisesRegex(RuntimeError, "未确认夹爪闭合"):
                 reset.reset_live((target,), target, 0.8)

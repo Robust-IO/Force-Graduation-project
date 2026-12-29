@@ -1,4 +1,4 @@
-"""Return the FR5 via ServoJ to the lab start pose, then fully open the EPG40. Default: calculate and check only."""
+"""Return the FR5 via ServoJ to the lab start pose, then close the EPG40 until contact or full closure. Default: calculate and check only."""
 import argparse
 from collections import deque
 from contextlib import closing
@@ -256,17 +256,23 @@ def reset_live(initial, target, duration):
         state = ready_gripper(port)
         pose, _, _, _ = read_start()
         if math.dist(pose[:3],target[:3]) > .08 or angle_error(pose,target) > .03:
-            raise RuntimeError("机械臂未保持在起点，取消张开夹爪")
-        if state.position != 0:
-            state = run_gripper(port, 0, threading.Event(), timeout=6.)
-        if state.position != 0 or state.moving or not state.ready or state.status >> 6 in (1,2):
-            raise RuntimeError(f"未确认夹爪全开 {state}")
-        print("夹爪已全开，位置码 0（标称 40 mm）")
+            raise RuntimeError("机械臂未保持在起点，取消闭合夹爪")
+        # gOBJ=2 means closing contact. Do not squeeze again after contact.
+        if state.status >> 6 != 2 and state.position != 255:
+            state = run_gripper(port, 255, threading.Event(), timeout=6., force=gripper.CLOSE_FORCE)
+        if state.ready and not state.moving:
+            if state.status >> 6 == 2:
+                print(f"夹爪闭合接触，复位完成，位置码 {state.position}，gCU {state.current_raw}")
+                return
+            if state.status >> 6 != 1 and state.position >= 254:
+                print(f"夹爪已闭合，位置码 {state.position}")
+                return
+        raise RuntimeError(f"未确认夹爪闭合 {state}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="沿已确认净空的路径复位，停稳后全开夹爪")
+    parser.add_argument("--live", action="store_true", help="沿已确认净空的路径复位，停稳后闭合夹爪，接触即完成")
     args = parser.parse_args()
     goal = json.loads(START.read_text())
     initial = read_start()
@@ -274,9 +280,9 @@ def main():
         target, duration = plan(*initial[:2], goal['tcp'], goal['joints'], robot)
     print("ServoJ 当前", initial[0], "\n目标", target, f"\n预计指令时间 {duration:.2f} 秒", flush=True)
     if not args.live:
-        print("仅预检机械臂路径，未发送运动命令。实机复位停稳后将全开夹爪。")
+        print("仅预检机械臂路径，未发送运动命令。实机复位停稳后将闭合夹爪，接触即完成。")
     else:
-        print("实机复位，确认停稳后将全开夹爪", flush=True)
+        print("实机复位，确认停稳后将闭合夹爪，接触即完成", flush=True)
         reset_live(initial, target, duration)
 
 
