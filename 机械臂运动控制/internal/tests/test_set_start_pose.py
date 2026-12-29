@@ -13,7 +13,8 @@ class StartPoseTest(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "start_pose.json"
-        self.path.write_text('{"old": true}')
+        self.old = json.dumps({"tcp": [1, 2, 3, 180, 0, 142]})
+        self.path.write_text(self.old)
         self.initial = ((125., -300., 405., -179.8, .1, 141.9), (0.,)*6, (0.,)*6, 1)
         self.enterContext(patch.object(reset, "START", self.path))
         self.read = self.enterContext(patch.object(reset, "read_start", return_value=self.initial))
@@ -42,7 +43,7 @@ class StartPoseTest(unittest.TestCase):
         set_start_pose.set_start_pose(True)
         self.execute.assert_called_once()
         self.gripper.assert_not_called()
-        self.assertEqual(self.path.with_suffix(".previous.json").read_text(), '{"old": true}')
+        self.assertEqual(self.path.with_suffix(".previous.json").read_text(), self.old)
 
     def test_crossing_yaw_keeps_canonical_saved_angle(self):
         self.read.return_value = ((125., -300., 405., 180., 0., -179.), *self.initial[1:])
@@ -67,7 +68,7 @@ class StartPoseTest(unittest.TestCase):
         self.robot.GetInverseKinRef.return_value = [14]
         with self.assertRaisesRegex(RuntimeError, "逆解失败"):
             set_start_pose.set_start_pose(True)
-        self.assertEqual(self.path.read_text(), '{"old": true}')
+        self.assertEqual(self.path.read_text(), self.old)
         self.execute.assert_not_called()
 
     def test_move_failure_preserves_saved_goal(self):
@@ -76,6 +77,12 @@ class StartPoseTest(unittest.TestCase):
             set_start_pose.set_start_pose(True)
         self.assertEqual(json.loads(self.path.read_text())['tcp'][3:], [180, 0, 142])
         self.gripper.assert_not_called()
+
+    def test_preserve_calibrated_yaw(self):
+        self.path.write_text(json.dumps({"tcp": [1, 2, 3, -179.999, 0.002, 136.572235]}))
+        self.robot.GetInverseKinRef.side_effect = lambda mode, point, ref: self.inverse_constant(point)
+        set_start_pose.set_start_pose(True)
+        self.assertEqual(json.loads(self.path.read_text())["tcp"], [125, -300, 405, 180, 0, 136.572235])
 
     def test_aligned_still_saves(self):
         self.read.return_value = ((1., 2., 3., 180., 0., 142.), *self.initial[1:])

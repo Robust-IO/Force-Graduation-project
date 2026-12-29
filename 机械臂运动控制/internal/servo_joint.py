@@ -64,6 +64,8 @@ class JointPath:
 
     def solve(self, pose, max_step=MAX_JOINT_STEP):
         target = list(numbers(pose, 6))
+        if abs(target[3]) > 180:
+            target[3] = wrap(target[3])
         target[5] = wrap(target[5])
         q = self.timed_query("ik_ms", "GetInverseKinRef", 0, target, list(self.q))
         for i, (prev, value) in enumerate(zip(self.q, q)):

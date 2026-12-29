@@ -11,7 +11,7 @@ from internal import servo_joint
 class ResetTest(unittest.TestCase):
     def test_wrapped_roll(self):
         goal = json.loads(reset.START.read_text())
-        target = goal['tcp']
+        target = goal['tcp'][:3] + [180., 0., 142.]
         q = goal['joints']
         start = target[:3] + [-179.95, 0., target[5]]
         robot = Mock()
@@ -40,6 +40,15 @@ class ResetTest(unittest.TestCase):
         robot.GetInverseKinRef.return_value = [0,q[0]+3]+q[1:]
         with self.assertRaises(RuntimeError):
             reset.plan(start,q,target,q,robot)
+
+    def test_measured_roll_near_boundary(self):
+        start = (0., 0., 0., 179.999, 0., 136.57)
+        goal = (0., 0., 0., -179.998, 0., 136.57)
+        result = reset.continuous_target(start, goal)
+        self.assertAlmostEqual(result[3], 180.002)
+        self.assertAlmostEqual(reset.continuous_target(goal, result)[3], goal[3])
+        with self.assertRaises(ValueError):
+            reset.continuous_target(start, (0., 0., 0., -150., 0., 136.57))
 
     def test_wrap_across_yaw_boundary(self):
         start = (0.,0.,0.,180.,0.,-128.)

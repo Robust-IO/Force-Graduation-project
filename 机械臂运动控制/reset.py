@@ -60,10 +60,16 @@ def continuous_target(start, goal):
     # The controller may flip +180 to -180 between planning and rechecking.
     tilt = tuple(math.copysign(180., x) if abs(y) == 180 else y
                  for x, y in zip(start[3:5], goal[3:5]))
-    if any(abs(y) > 180 or abs(y-x) > 180 for x, y in zip(start[3:5], tilt)):
-        raise ValueError("Rx/Ry 跨越欧拉角边界")
+    roll, pitch = tilt
+    if abs(pitch) > 180 or abs(pitch-start[4]) > 180:
+        raise ValueError("Ry 跨越欧拉角边界")
+    # Measured vertical roll can straddle ±180° by a few thousandths of a degree.
+    if abs(roll) > 180 or abs(roll-start[3]) > 180:
+        if abs(wrap(start[3]-180)) > .3 or abs(wrap(roll-180)) > .3:
+            raise ValueError("Rx 跨越欧拉角边界")
+        roll = start[3] + difference(roll, start[3])
     # Keep yaw continuous until the IK query, including on the return across ±180°.
-    return (*goal[:3], *tilt, start[5] + difference(goal[5], start[5]))
+    return (*goal[:3], roll, pitch, start[5] + difference(goal[5], start[5]))
 
 
 def motion_time(start, target):
@@ -90,6 +96,8 @@ def solve_path(start, joints, goal, robot):
     duration = motion_time(start, target)
     for i in range(1, n+1):
         point = [a + (b-a)*i/n for a,b in zip(start,target)]
+        if abs(point[3]) > 180:
+            point[3] = wrap(point[3])
         point[5] = wrap(point[5])
         code, *solution = robot.GetInverseKinRef(0, point, list(q))
         if code:

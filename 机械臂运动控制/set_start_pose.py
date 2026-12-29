@@ -1,4 +1,4 @@
-"""将当前法兰中心 XYZ 与固定朝向组成新起点。默认只读预检。"""
+"""保留当前法兰中心 XYZ 和已标定的 Rz，将竖直朝下的位姿设为新起点。默认只读预检。"""
 import argparse
 import json
 from pathlib import Path
@@ -7,8 +7,6 @@ from tempfile import TemporaryDirectory
 import xmlrpc.client
 
 import reset
-
-ORIENTATION = (180.0, 0.0, 142.0)
 
 
 def save_start(goal, joints):
@@ -26,7 +24,8 @@ def save_start(goal, joints):
 
 def set_start_pose(live=False):
     initial = reset.read_start()
-    goal = tuple(initial[0][:3]) + ORIENTATION
+    yaw_zero = reset.vector(json.loads(reset.START.read_text())["tcp"])[5]
+    goal = (*initial[0][:3], 180.0, 0.0, yaw_zero)
     with xmlrpc.client.ServerProxy(f"http://{reset.IP}:20003") as robot:
         target, duration, joints = reset.solve_path(*initial[:2], goal, robot)
     print("ServoJ 当前 TCP", initial[0], "\n新起点 TCP", goal, "\n目标关节角", joints,
