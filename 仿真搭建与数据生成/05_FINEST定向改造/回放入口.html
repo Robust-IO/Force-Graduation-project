@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FR5 水平插接 · 实验回放</title>
+<style>
+:root{color-scheme:dark;--ink:#e8eef5;--mute:#9db0bf;--line:#304251;--mint:#69dfbd;--blue:#162735}
+*{box-sizing:border-box}body{margin:auto;max-width:1480px;background:#0d1822;color:var(--ink);font:16px/1.6 system-ui,sans-serif;padding:26px clamp(16px,4vw,60px) 65px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(28px,3.4vw,46px);letter-spacing:.025em;line-height:1.3}h2{font-size:21px;margin:32px 0 12px}
+a{color:var(--mint);text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible{outline:3px solid #ffc571;outline-offset:3px}
+header,nav,.intro,.stats{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+header{padding:2px 0 16px;border-bottom:1px solid var(--line);color:var(--mute);font-size:14px;letter-spacing:.08em}header b{color:var(--mint)}
+.intro{margin:24px 0 20px;align-items:flex-end}.intro p,.sub,footer{color:var(--mute);font-size:14px}.intro p{margin-top:7px}
+.stats{gap:22px}.stats span{color:var(--mute);font-size:13px}.stats strong{font-size:25px;line-height:1.15;color:var(--ink);display:block;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(242px,25%);gap:16px;align-items:start}video{background:#050d14;border-radius:10px;display:block;width:100%;aspect-ratio:16/9}
+aside{display:grid;gap:7px}button{background:var(--blue);color:var(--ink);text-align:left;border:1px solid transparent;border-radius:8px;cursor:pointer;padding:10px 14px;font:inherit;font-weight:600}
+button small{display:block;font-weight:400;color:#aec2d0;margin-top:2px;line-height:1.45}button[aria-pressed=true]{background:#173a3a;border-color:var(--mint);color:var(--mint)}button:hover{border-color:var(--mint)}
+figcaption{font-size:14px;padding:12px 0;color:#c4d1db}figcaption a{margin-right:1em}nav{justify-content:flex-start;gap:10px}
+nav a{padding:9px 14px;border:1px solid var(--line);border-radius:8px;background:var(--blue)}nav a:hover{border-color:var(--mint)}
+.comparison{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:12px}.comparison img,.comparison video{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#06101a;border-radius:7px;margin-top:8px}
+.comparison b{font-size:14px}.comparison a{font-size:13px}footer{border-top:1px solid var(--line);margin-top:24px;padding-top:16px}
+@media(max-width:930px){main{grid-template-columns:1fr}aside{grid-template-columns:repeat(2,1fr)}.comparison{grid-template-columns:1fr}.stats{margin-top:6px}}
+@media(max-width:520px){aside{grid-template-columns:1fr}body{font-size:15px}.stats{gap:16px}}
+</style>
+<header><b>FINEST　/　FR5　·　MuJoCo</b><span>离线回放　 ·　 USB-A　 ·　 仿真验证</span></header>
+<div class="intro">
+<div><h1>水平插接实验</h1><p>从已夹持插头开始，观察接触、退让、纠偏与就位。选择案例，再按播放。</p></div>
+<div class="stats"><span><strong>70</strong>完整回合</span><span><strong>53</strong>几何就位</span><span><strong>25</strong>重试后就位</span><span><strong>17</strong>失败或超时</span></div>
+</div>
+<main>
+<figure>
+<video id="player" controls muted playsinline preload="metadata" poster="outputs/data/from_home/0000000_axial/rgb/frame_0000.png" src="outputs/data/from_home/0000000_axial/rgb/overview.mp4"></video>
+<figcaption><a id="dash" href="outputs/data/from_home/index.html">查看同步曲线 ↗</a><a id="direct" href="outputs/data/from_home/0000000_axial/rgb/overview.mp4">打开原视频</a><span id="note" aria-live="polite">完整接近与插入 · 23.576 秒 · 仿真中的安装位姿为估计值</span></figcaption>
+</figure>
+<aside aria-label="选择回合">
+<button aria-pressed="true" data-key="from_home/0000000_axial" data-note="23.576 秒 · 仿真中的安装位姿为估计值">完整接近与插入<small>实验起点出发，轴向力触发 5 次重试</small></button>
+<button aria-pressed="false" data-key="suite/direct" data-note="深度达到约 10.50 毫米，末段保持 256 毫秒">对准后直插<small>中间插孔 · 凸出 12 mm</small></button>
+<button aria-pressed="false" data-key="suite/blocked" data-note="偏差没有得到修正，因夹持滑移终止">受阻后继续直推<small>向右偏 0.92 mm · 滑移终止</small></button>
+<button aria-pressed="false" data-key="suite/retry" data-note="接触后先退回面板外，再左右交替修正">轴向力纠偏<small>相同偏差 · 5 次重试后就位</small></button>
+<button aria-pressed="false" data-key="suite/retry_moment" data-note="仿真 Tz 的符号用于选方向，实物力矩通道仍待核验">力矩辅助纠偏<small>相同偏差 · 3 次重试后就位</small></button>
+<button aria-pressed="false" data-key="learned_recovery/0060002_learned" data-note="种子 60002 · 仅使用轴向力的模仿策略，推理时无专家接管">学习策略自主重试<small>3 次重试后就位 · 7.464 秒</small></button>
+</aside>
+</main>
+<h2>逐回合看板</h2>
+<p class="sub">切换原始力、插孔坐标下的力与策略实际可见的力。点击曲线可定位视频。各批次包含相同起点的对照和专门设计的失败样本，不能合并计算泛化成功率。</p>
+<nav style="margin-top:14px">
+<a href="outputs/data/from_home/index.html">完整接近　1</a>
+<a href="outputs/data/suite/index.html">指定案例　9</a>
+<a href="outputs/data/paired/index.html">脚本配对　36</a>
+<a href="outputs/data/learned_recovery/index.html">模仿策略　12</a>
+<a href="outputs/data/learned_full/index.html">六维力 PPO　12</a>
+</nav>
+<p class="sub" style="margin-top:12px"><a href="outputs/diagnostics/ppo_reentry/index.html">另看六维力 PPO 的两次自主回撤 ↗</a>　从高误差测试中单独挑出的成功案例，不计入上面 70 条回放。</p>
+<h2>实验起点的三个视角</h2>
+<p class="sub">上排是保存的真实标定画面，夹爪空载、桌面有标定板。下排为仿真，夹爪已经持有 USB-A。全局实拍使用高清模式，两侧视野与 640 × 480 输出有差异。这里只作方向和遮挡的目视对照。</p>
+<div id="compare" class="comparison"></div>
+<footer>物理 1 kHz　·　伺服 125 Hz　·　策略 25 Hz　·　RGB 30 Hz<br>几何就位未验证电气连接。相机绝对外参、载荷和接触参数仍待实测复核。页面直接读取本地实验文件，不连接机械臂或相机。</footer>
+<script>
+const get=id=>document.getElementById(id)
+const buttons=document.querySelectorAll("button[data-key]")
+buttons.forEach(b=>b.addEventListener("click",()=>{
+  const [batch,key]=b.dataset.key.split("/")
+  const root="outputs/data/"+batch+"/"+key+"/rgb/"
+  const player=get("player")
+  player.pause()
+  player.poster=root+"frame_0000.png"
+  player.src=root+"overview.mp4"
+  player.load()
+  get("direct").href=player.src
+  get("dash").href="outputs/data/"+batch+"/index.html?episode="+encodeURIComponent(key)
+  get("note").textContent=b.firstChild.textContent+" · "+b.dataset.note
+  buttons.forEach(other=>other.setAttribute("aria-pressed",String(other===b)))
+}))
+const names=["前腕 D435i","后腕 D435i","全局 D405"]
+names.forEach((name,i)=>{
+  const comparison=document.createElement("figure")
+  const media="outputs/data/from_home/0000000_axial/rgb/camera_"+i+".mp4"
+  const photo="../03_相机标定/recordings/20261229_220720_483729/sample_0000/camera_"+i+".png"
+  comparison.innerHTML='<b>0'+i+'　'+name+'</b><a href="'+photo+'"><img alt="'+name+' 标定首帧" loading="lazy" src="'+photo+'"></a><video aria-label="'+name+' 仿真" muted controls playsinline preload="metadata" src="'+media+'"></video>'
+  get("compare").append(comparison)
+})
+</script>
+</html>

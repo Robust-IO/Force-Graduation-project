@@ -5,20 +5,11 @@ from pathlib import Path
 
 from time import monotonic
 
+from internal.fr5_prediction import numbers, wrap
 from internal.relative_control import call, request
 
 START = Path(__file__).with_name("start_pose.json")
 MAX_JOINT_STEP = .16  # degrees per 8 ms
-
-
-def wrap(angle):
-    return (angle + 180.) % 360. - 180.
-
-
-def numbers(values, size):
-    if len(values) != size or not all(type(x) in (int, float) and math.isfinite(x) for x in values):
-        raise ValueError("无效的运动学数据")
-    return tuple(values)
 
 
 def query(conn, method, *args, size=6):

@@ -5,7 +5,15 @@ Controller IK/FK and joint limits must still validate every transmitted target.
 """
 import math
 
-from internal.servo_joint import numbers, wrap
+
+def wrap(angle):
+    return (angle + 180.) % 360. - 180.
+
+
+def numbers(values, size):
+    if len(values) != size or not all(type(x) in (int, float) and math.isfinite(x) for x in values):
+        raise ValueError("无效的运动学数据")
+    return tuple(values)
 
 
 def joints(xyz, rz):

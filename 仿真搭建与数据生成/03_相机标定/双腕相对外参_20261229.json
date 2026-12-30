@@ -1,0 +1,63 @@
+{
+  "status": "relative_pose_for_simulation_only",
+  "camera_0_asic": "261443062945",
+  "camera_1_asic": "261143060065",
+  "T_camera_0_camera_1": [
+    [
+      0.95363176359879,
+      0.2062045407377342,
+      -0.2192399298362446,
+      0.02548865471584856
+    ],
+    [
+      -0.22793332287502793,
+      0.019091107789328585,
+      -0.973489563337237,
+      0.11170844588439197
+    ],
+    [
+      -0.19655243518870377,
+      0.9783226548447687,
+      0.06520677295246283,
+      0.10259641806937672
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "length_unit": "m",
+  "axes": "OpenCV right/down/forward, column vector",
+  "baseline_mm": 153.80010858837588,
+  "inter_axis_deg": 86.26127445298397,
+  "session": "20261229_211238_950818",
+  "fit_sample_count": 28,
+  "holdout_sample_count": 8,
+  "independent_session": "20261229_212241_700830",
+  "independent_sample_count": 20,
+  "second_heldout": {
+    "joint_rms_px": 0.5666970130411175,
+    "max_joint_rms_px": 0.635864431954862,
+    "max_cross_prediction_rms_px": 6.496509793403823,
+    "failed_views": [
+      "sample_0003",
+      "sample_0010",
+      "sample_0012",
+      "sample_0013",
+      "sample_0017",
+      "sample_0019"
+    ]
+  },
+  "second_heldout_expanded": {
+    "joint_rms_px": 0.559174570511836,
+    "max_joint_rms_px": 0.6334618343822925,
+    "max_cross_prediction_rms_px": 4.458397117509996,
+    "failed_views": [
+      "sample_0010",
+      "sample_0012",
+      "sample_0013"
+    ]
+  }
+}

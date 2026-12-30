@@ -1,0 +1,160 @@
+{
+  "status": "relative_pose_for_simulation_only",
+  "source": "20261229_220720_483729 intrinsics, 20261229_211238_950818 stereo, 20261229_212241_700830 independent observations",
+  "length_unit": "m",
+  "T_camera_0_camera_1": [
+    [
+      0.9546494472319615,
+      0.20625335667678493,
+      -0.21471838710103217,
+      0.02594467959639534
+    ],
+    [
+      -0.2208384464036283,
+      0.006842937421998839,
+      -0.9752863962946833,
+      0.11207928949090283
+    ],
+    [
+      -0.19968678847069868,
+      0.9784746941372563,
+      0.0520812772813887,
+      0.10529156002978396
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "baseline_mm": 155.9525765918948,
+  "cameras": {
+    "camera_0": {
+      "serial": "261443062945",
+      "model": "D435i",
+      "mount": "tool",
+      "name": "RealSense D435I",
+      "sdk_serial": "261622072338",
+      "asic_serial": "261443062945",
+      "firmware": "5.15.1.55",
+      "image_size": [
+        640,
+        480
+      ],
+      "K": [
+        [
+          599.4654507939515,
+          0.0,
+          324.73052017701383
+        ],
+        [
+          0.0,
+          598.2870862910783,
+          260.0621354087561
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "D": [
+        0.13323718537467172,
+        -0.26615666478356276,
+        0.002400193365973339,
+        -0.00027998341869846954,
+        -0.040102977955674794
+      ],
+      "distortion_model": "opencv_brown",
+      "intrinsics_source": "charuco",
+      "fps": 30,
+      "image_format": "bgr8_png",
+      "optical_frame": "x_right_y_down_z_forward",
+      "insufficient_corners": [],
+      "quality": {
+        "training_count": 16,
+        "training_rms_px": 0.143757304081513,
+        "heldout_count": 4,
+        "heldout_max_rms_px": 0.12479633919814229,
+        "distinct_training_poses": 16,
+        "image_extent_fraction": [
+          0.8515274047851562,
+          0.6453351974487305
+        ],
+        "normal_singular_values": [
+          1.1810928220869643,
+          0.6415816346949064,
+          0.18399558109889408
+        ]
+      },
+      "status": "candidate_intrinsics_passed_holdout"
+    },
+    "camera_1": {
+      "serial": "261143060065",
+      "model": "D435i",
+      "mount": "tool",
+      "name": "RealSense D435I",
+      "sdk_serial": "261722075334",
+      "asic_serial": "261143060065",
+      "firmware": "5.15.1.55",
+      "image_size": [
+        640,
+        480
+      ],
+      "K": [
+        [
+          601.9201312035291,
+          0.0,
+          329.19743141699666
+        ],
+        [
+          0.0,
+          602.2814939550841,
+          241.8052891955464
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "D": [
+        0.10678457409516777,
+        -0.07097448614594429,
+        -0.00011794922229997149,
+        0.0009168531135056555,
+        -0.5226884765343645
+      ],
+      "distortion_model": "opencv_brown",
+      "intrinsics_source": "charuco",
+      "fps": 30,
+      "image_format": "bgr8_png",
+      "optical_frame": "x_right_y_down_z_forward",
+      "insufficient_corners": [],
+      "quality": {
+        "training_count": 16,
+        "training_rms_px": 0.10038726921399102,
+        "heldout_count": 5,
+        "heldout_max_rms_px": 0.12450641830706836,
+        "distinct_training_poses": 16,
+        "image_extent_fraction": [
+          0.8674333572387696,
+          0.5633645375569661
+        ],
+        "normal_singular_values": [
+          1.2582031802266762,
+          0.6298629768018965,
+          0.18397271710807578
+        ]
+      },
+      "status": "candidate_intrinsics_passed_holdout"
+    }
+  },
+  "limitations": [
+    "no accepted handeye",
+    "camera_0 anchored to mount CAD",
+    "validation session seen in previous analyses"
+  ],
+  "independent_cross_prediction_max_px": 0.5547742601790827
+}

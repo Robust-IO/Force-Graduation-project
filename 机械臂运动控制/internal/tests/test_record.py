@@ -18,12 +18,14 @@ class RecorderTest(unittest.TestCase):
         data = bytearray(packet(17, (10, 20, 30)))
         data[548] = 1
         struct.pack_into("<6d", data, 452, 1, 2, 3, 4, 5, 6)
+        struct.pack_into("<6d", data, 500, 11, 12, 13, 14, 15, 16)
         struct.pack_into("<H", data, len(data)-2, sum(data[:-2]) % 65536)
         with patch.object(record, "mark"), patch.object(record.socket, "create_connection") as connect:
             connect.return_value.__enter__.return_value.makefile.return_value = BytesIO(data)
             row = next(record.robot_samples())
             self.assertEqual(row["tcp_pose"][:3], (10,20,30))
             self.assertEqual(row["wrench_raw"], (1,2,3,4,5,6))
+            self.assertEqual(row["wrench_reference"], (11,12,13,14,15,16))
             self.assertEqual(len(row["joint_positions"]), 6)
         with patch.object(record, "mark"), patch.object(record.gripper, "connect", return_value=nullcontext()), \
                 patch.object(record.gripper, "read", return_value=record.gripper.State(0, 5, 4)):
@@ -71,3 +73,22 @@ class RecorderTest(unittest.TestCase):
             folder = Path(tmp)/"run"
             self.assertFalse(record.record(folder, {"robot": broken()}, seconds=.05))
             self.assertEqual(json.loads((folder/"manifest.json").read_text())["streams"]["robot"]["error"], "offline")
+
+    def test_repeated_raw_torque_flag(self):
+        def stream(duplicate):
+            i = 0
+            while True:
+                time.sleep(.002)
+                value = (i % 2) * .01
+                i += 1
+                yield {"timestamp": time.monotonic_ns(), "ft_active": True,
+                       "wrench_raw": [0, 0, 0, 0, value, value if duplicate else .15]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for duplicate in (True, False):
+                folder = Path(tmp) / str(duplicate)
+                self.assertTrue(record.record(folder, {"robot": stream(duplicate)}, seconds=.1))
+                stats = json.loads((folder / "manifest.json").read_text())["streams"]["robot"]
+                self.assertEqual(stats["invalid"], 0)
+                self.assertEqual(stats["raw_ty_tz_repeated"], duplicate)
+                self.assertEqual(stats["raw_tz_independence"], "unverified")

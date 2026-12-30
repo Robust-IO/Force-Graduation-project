@@ -26,7 +26,7 @@ def robot_samples():
         while True:
             packet = read_packet(stream)
             stamp = time.monotonic_ns()
-            count, (joints, tcp, raw, _), active = decode(packet)
+            count, (joints, tcp, raw, reference), active = decode(packet)
             # Year through milliseconds in the packed V3.9.3 status frame.
             clock = struct.unpack_from("<H5BH", packet, 871) if len(packet) >= 880 else None
             mark("joints")
@@ -34,7 +34,7 @@ def robot_samples():
                 mark("ft")
             yield {"timestamp": stamp, "frame": count, "controller_time": clock,
                    "joint_positions": joints, "tcp_pose": tcp, "wrench_raw": raw,
-                   "ft_active": bool(active)}
+                   "wrench_reference": reference, "ft_active": bool(active)}
 
 
 def gripper_samples():
@@ -83,6 +83,9 @@ def record(folder, sources, seconds=10):
     def save(name, samples):
         count = invalid = 0
         first = last = error = None
+        raw_count = 0
+        first_ty = None
+        ty_changed, same_torque = False, True
         try:
             with closing(samples), (folder / f"{name}.jsonl").open("x") as index:
                 video_file = (folder / f"{name}.yuy2").open("xb") if name.startswith("camera_") else nullcontext()
@@ -99,6 +102,13 @@ def record(folder, sources, seconds=10):
                             row[name] = count
                         if row.get("ft_active") is False or ("gripper_state" in row and row["gripper_state"]["opening_mm"] is None):
                             invalid += 1
+                        if name == "robot" and row.get("ft_active"):
+                            ty, tz = row["wrench_raw"][4:6]
+                            if first_ty is None:
+                                first_ty = ty
+                            raw_count += 1
+                            ty_changed |= ty != first_ty
+                            same_torque &= ty == tz
                         index.write(json.dumps(row, allow_nan=False) + "\n")
                         if first is None:
                             first = stamp
@@ -113,6 +123,13 @@ def record(folder, sources, seconds=10):
             ready[name].set()
             hz = (count-1)*1e9/(last-first) if count > 1 and last > first else 0.
             results[name] = dict(count=count, hz=round(hz, 2), invalid=invalid, error=error)
+            if name == "robot":
+                # Static equality alone cannot establish a duplicated, independent or failed channel.
+                repeated = same_torque if raw_count >= 2 and ty_changed else None
+                results[name].update(raw_ty_tz_repeated=repeated, raw_tz_independence="unverified",
+                                     reference_frame="controller_configuration_unknown")
+                if repeated:
+                    print("Warning · 整段原始 Ty 与 Tz 同步重复，保留原始值和参考值，请核实通道", flush=True)
 
     workers = [threading.Thread(target=save, args=item) for item in sources.items()]
     for worker in workers:

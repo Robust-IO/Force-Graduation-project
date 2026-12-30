@@ -47,3 +47,9 @@ recordings/
 幻尔SO-ARM101机械臂资料
 
 /仿真搭建与数据生成/01_FINEST原生验证/outputs/
+/仿真搭建与数据生成/02_横向USB插接/outputs/
+/仿真搭建与数据生成/03_相机标定/outputs/
+/仿真搭建与数据生成/04_力传感器标定/outputs/
+/仿真搭建与数据生成/05_FINEST定向改造/outputs/
+# Local originals contain location metadata and an invoice with personal identifiers.
+/仿真搭建与数据生成/真实场景图片/
