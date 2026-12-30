@@ -1,5 +1,7 @@
 # FR5 水平 USB-A 插接仿真
 
+本页为原双指夹持方案。新增的[固定夹具模式与完整子模块快照](../06_USB专用夹具/README.md)复用本页的流式采集、力传感和渲染接口，使用独立配置。需要恢复最新版本时只应用 06 的完整补丁。
+
 [打开本机回放入口](回放入口.html) · [完整接近视频](outputs/data/from_home/0000000_axial/rgb/overview.mp4) · [高误差下的自主重试](outputs/diagnostics/ppo_reentry/index.html) · [试验结果](试验结果.md) · [待现场确认](待现场确认.md)
 
 **现在可以离线生成已夹持 USB-A 的接近、碰撞、退让、重新对准、插入和失败记录。** 机械臂、夹爪、力传感器和三台相机都可以关机。任务名为 `fr5_horizontal_usb_a`。FINEST 内部用原生 MuJoCo 模拟 FR5 六个关节，接入 CPU 版 SB3 训练和评估。记录、渲染和查看可以分开运行。

@@ -22,7 +22,7 @@ def save_start(goal, joints):
         staging.replace(path)
 
 
-def set_start_pose(live=False):
+def set_start_pose(live=False, *, fixed_tool=False):
     initial = reset.read_start()
     yaw_zero = reset.vector(json.loads(reset.START.read_text())["tcp"])[5]
     goal = (*initial[0][:3], 180.0, 0.0, yaw_zero)
@@ -35,9 +35,10 @@ def set_start_pose(live=False):
         return
     reset.verify_unchanged(initial, reset.read_start())
     save_start(goal, joints)
-    print(f"新起点已保存至 {reset.START}，停稳后将闭合夹爪，接触即完成", flush=True)
+    end = "固定夹具，只检查夹爪状态，不闭合" if fixed_tool else f"停稳后以力码 {reset.gripper.CLOSE_FORCE} 闭合夹爪，接触即完成"
+    print(f"新起点已保存至 {reset.START}，{end}", flush=True)
     try:
-        reset.reset_live(initial, target, duration)
+        reset.reset_live(initial, target, duration, fixed_tool=fixed_tool)
     except BaseException:
         print("复位未完成。新起点已保存，请检查机器人位姿和夹爪状态。", flush=True)
         raise
@@ -46,5 +47,7 @@ def set_start_pose(live=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="更新起点并调整姿态，停稳后闭合夹爪，接触即完成")
+    parser.add_argument("--fixed-tool", action="store_true", help="仍检查夹爪就绪和静止状态，停稳后不闭合")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    set_start_pose(parser.parse_args().live)
+    args = parser.parse_args()
+    set_start_pose(args.live, fixed_tool=args.fixed_tool)

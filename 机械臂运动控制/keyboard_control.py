@@ -75,10 +75,12 @@ class Keyboard:
         self.speed_label = Gtk.Label()
         self.show_speed()
         box.add(self.speed_label)
-        box.add(Gtk.Label(label=f"夹爪力码   J 闭合 {grip_force}   K 张开 {gripper.OPEN_FORCE}   速度码 {gripper.SPEED}"))
+        grip = ("固定夹具 · 本窗口已禁用 J / K" if grip_force is None else
+                f"夹爪力码   J 闭合 {grip_force}   K 张开 {gripper.OPEN_FORCE}   速度码 {gripper.SPEED}")
+        box.add(Gtk.Label(label=grip))
         hint = f"多键合成 XYZ，松键减速    Z / C   +Rz / −Rz（{KEYBOARD_LIMITS.yaw_speed:g}°/s）"
         box.add(Gtk.Label(label=hint + "\nA / D   −Y / +Y       W / S   −X / +X       Q / E   +Z / −Z\n"
-                                "J / K   闭合 / 张开       空格停止       Esc 停止并退出"))
+                                "空格停止       Esc 停止并退出"))
         box.add(self.status)
         self.window.connect("key-press-event", self.press)
         self.window.connect("key-release-event", self.release)
@@ -120,7 +122,7 @@ class Keyboard:
                 self.update_vector()
             else:
                 self.start(code, key)
-        elif key in GRIPPER_KEYS and not self.hold:
+        elif key in GRIPPER_KEYS and self.grip_force is not None and not self.hold:
             self.start(code, key)
         return True
 
@@ -202,6 +204,8 @@ class Keyboard:
         self.held = None
 
     def steps(self, step, hold):
+        if self.grip_force is None:
+            raise RuntimeError("固定夹具模式禁止夹爪运动")
         if not self.live:
             return f"预演 夹爪 {step:+d} mm"
         repeat_at = time.monotonic() + 0.3
@@ -271,10 +275,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="允许按键控制真实设备，默认仅预演")
     parser.add_argument("--backend", choices=["servo", "servoj"], default=DEFAULT_BACKEND, help="默认 %(default)s，servo 使用 ServoCart")
-    parser.add_argument("--grip-force", type=int, choices=gripper.TRIAL_FORCES, default=gripper.CLOSE_FORCE,
-                        help="本次 J 闭合力码，默认 %(default)s")
+    grip = parser.add_mutually_exclusive_group()
+    grip.add_argument("--grip-force", type=int, choices=gripper.TRIAL_FORCES, default=gripper.CLOSE_FORCE,
+                      help="仅本次 J 的闭合驱动力码，非牛顿或掉落阈值，默认 %(default)s")
+    grip.add_argument("--fixed-tool", action="store_true", help="本窗口禁用夹爪开合，仅控制机械臂")
     args = parser.parse_args()
-    ui = Keyboard(args.live, args.backend, args.grip_force)
+    ui = Keyboard(args.live, args.backend, None if args.fixed_tool else args.grip_force)
     for sig in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, ui.close)
     try:

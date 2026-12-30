@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.dict(heartbeat.FILES, {
 
 from types import SimpleNamespace
 from keyboard_control import Keyboard
-from gi.repository import Gdk
+from gi.repository import Gdk, Gtk
 
 from gi.repository import GLib
 
@@ -108,9 +108,10 @@ with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.
     servo.assert_not_called()
     move.assert_not_called()
 
-# Use the real GTK timers and preview threads for both key event orderings.
+# Keep desktop focus changes out of the timed transitions. Exercise focus loss explicitly below.
 d_key = SimpleNamespace(keyval=Gdk.KEY_d, hardware_keycode=40, state=0)
-with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.move_gripper") as move:
+with patch("keyboard_control.Gtk.Window", Gtk.OffscreenWindow), \
+        patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.move_gripper") as move:
     ui = Keyboard(False, "servo")
     run_for(100)
     z_key = SimpleNamespace(keyval=Gdk.KEY_z, hardware_keycode=52, state=0)
@@ -146,6 +147,14 @@ with patch("keyboard_control.servo_velocity") as servo, patch("keyboard_control.
         ui.release(None, key)
         run_for(235)
         assert ui.hold is None
+    ui.press(None, d_key)
+    first = ui.hold
+    run_for(120)
+    ui.release(None, d_key)
+    ui.press(None, key)
+    ui.window.emit("focus-out-event", Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE))
+    run_for(160)
+    assert first.cancel.is_set() and ui.hold is None and not ui.directions
     ui.window.destroy()
     servo.assert_not_called()
     move.assert_not_called()

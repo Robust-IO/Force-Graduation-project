@@ -71,7 +71,9 @@ class ControlTest(unittest.TestCase):
 
         ready = reply(bytes.fromhex("09 04 06 00 31 80 00 00 00"))
         ack = reply(bytes.fromhex("09 10 03 e8 00 03"))
-        for force in (32, 48, 64):
+        self.assertEqual(gripper.CLOSE_FORCE, 250)
+        self.assertEqual(gripper.TRIAL_FORCES, (32, 48, 64, 96, 128, 192, 224, 250))
+        for force in gripper.TRIAL_FORCES:
             for key, position, status in (("j", 134, 0xb9), ("k", 122, 0x79)):
                 with self.subTest(force=force, key=key):
                     port = Mock()
@@ -90,7 +92,7 @@ class ControlTest(unittest.TestCase):
                     self.assertEqual(writes, [reply(bytes.fromhex("09 10 03 e8 00 03 06 00 09") + params)])
 
     def test_invalid_gripper_force(self):
-        for force in (0, 24, 33, 65, 255, 48., True):
+        for force in (0, 24, 33, 65, 97, 129, 191, 193, 223, 225, 249, 251, 255, 48., True):
             with self.assertRaises(ValueError):
                 gripper.motion_word(force)
 
@@ -116,7 +118,7 @@ class ControlTest(unittest.TestCase):
             read.side_effect = [state, state, gripper.State(0xf9, 134, 0)]
             self.feed(packet(1) + packet(2))
             rc.move_gripper(-1, threading.Event(), rc.IP)
-            write.assert_called_once_with(port, 9, 134 << 8, 0x4010)
+            write.assert_called_once_with(port, 9, 134 << 8, 0xFA10)
 
 
 if __name__ == "__main__":

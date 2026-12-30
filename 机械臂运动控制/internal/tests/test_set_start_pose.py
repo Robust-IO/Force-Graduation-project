@@ -38,6 +38,11 @@ class StartPoseTest(unittest.TestCase):
     def arrive(self, initial, target, duration):
         self.read.return_value = (target, *initial[1:])
 
+    def test_fixed_tool_never_closes(self):
+        set_start_pose.set_start_pose(True, fixed_tool=True)
+        self.execute.assert_called_once()
+        self.gripper.assert_not_called()
+
     def test_save_before_move_and_reset_compatibility(self):
         def verify(initial, target, duration):
             self.gripper.assert_not_called()
@@ -51,7 +56,7 @@ class StartPoseTest(unittest.TestCase):
         self.execute.side_effect = verify
         set_start_pose.set_start_pose(True)
         self.execute.assert_called_once()
-        self.assertEqual(self.gripper.call_args.args[1:], (9, 255 << 8, 0x4010))
+        self.assertEqual(self.gripper.call_args.args[1:], (9, 255 << 8, 0xFA10))
         self.assertEqual(self.path.with_suffix(".previous.json").read_text(), self.old)
 
     def test_crossing_yaw_keeps_canonical_saved_angle(self):

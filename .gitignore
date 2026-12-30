@@ -13,6 +13,7 @@ __pycache__/
 
 # Local experiment outputs
 recordings/
+/真实数据采集/outputs/
 /机械臂运动控制/teleop_faults/
 /机械臂运动控制/so101_speeds/
 *.yuy2
@@ -51,5 +52,6 @@ recordings/
 /仿真搭建与数据生成/03_相机标定/outputs/
 /仿真搭建与数据生成/04_力传感器标定/outputs/
 /仿真搭建与数据生成/05_FINEST定向改造/outputs/
+/仿真搭建与数据生成/06_USB专用夹具/outputs/
 # Local originals contain location metadata and an invoice with personal identifiers.
 /仿真搭建与数据生成/真实场景图片/

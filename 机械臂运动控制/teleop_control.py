@@ -11,6 +11,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import GLib, Gdk, Gtk
 
+from internal import gripper
 from internal.so101 import CALIBRATION, NAMES, Decoder, leader, load_calibration, positions
 from internal.servo_joint import START, numbers
 from internal.so101_fk import MAX_TILT_DEG
@@ -67,6 +68,8 @@ class Preview:
         self.down = set()
         self.stop = threading.Event()
         mode = ("实机 · 仅 FR5" if arm_only else "实机 · FR5 + EPG40") if live else "只读遥操作预演"
+        if live and not arm_only:
+            mode += f" · 闭合力码 {gripper.CLOSE_FORCE}"
         self.window = Gtk.Window(title=f"SO-101 → FR5  ·  {mode}")
         grid = Gtk.Grid(column_spacing=18, row_spacing=10, margin=20)
         self.window.add(grid)

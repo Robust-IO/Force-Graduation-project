@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>USB-A 固定夹具 · FDM 试装预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#eef2f0;color:#193c42;font:14px "Noto Sans CJK SC",sans-serif}header,nav,aside,footer{position:absolute;z-index:1}header{top:4vh;left:3.3vw;pointer-events:none}small{font:600 12px monospace;letter-spacing:.14em;color:#5b777a}h1{font-size:clamp(24px,2.4vw,38px);margin:8px 0 4px;letter-spacing:.04em}#subtitle{color:#607779;margin:0}nav{right:3.3vw;top:5vh;display:flex;gap:7px}button{font:inherit;cursor:pointer;border:1px solid #cad7d6;border-radius:7px;padding:9px 13px;background:#ffffffd9;color:#25464b}button:hover{background:white}button:focus-visible,canvas:focus-visible{outline:3px solid #d48b35;outline-offset:3px}button[aria-pressed=true]{background:#244d52;color:#fff;border-color:#244d52}aside{left:3.3vw;top:26vh;width:228px;pointer-events:none}aside h2{font-size:17px;margin:0 0 12px}aside p{line-height:1.9;color:#526b6e;margin:0 0 18px}.tag{display:inline-block;border-radius:4px;font-size:12px;padding:4px 8px;background:#e2e8df;color:#536749}.warn{padding-top:14px;border-top:1px solid #cfd9d6;font-size:12px;color:#78664d}footer{bottom:3.5vh;left:3.3vw;right:3.3vw;border-top:1px solid #cbd7d5;padding-top:15px;display:flex;gap:22px;align-items:center;flex-wrap:wrap;font-size:13px}i{width:12px;height:12px;border-radius:3px;display:inline-block;vertical-align:middle;margin-right:8px}#hint{color:#6c7d7c;margin-left:auto;font-size:12px}canvas{display:block;touch-action:none;cursor:grab}.error{position:absolute;inset:40% 20%;font-size:18px;line-height:1.8;background:#fff;padding:30px;border:1px solid #d9a36d;border-radius:8px}noscript{position:absolute;top:40%;left:20%}@media(max-width:1050px){nav{top:15vh;left:3.3vw;right:auto}aside{top:28vh;width:190px}footer{gap:12px}#hint{width:100%;margin:0}}@media(max-width:680px){header{top:3vh}h1{font-size:24px}nav{top:14vh;gap:4px}button{padding:7px 9px;font-size:12px}aside{top:auto;bottom:14vh;left:4vw;width:92vw}aside h2{font-size:14px;margin-bottom:5px}aside p{font-size:12px;line-height:1.5;margin:0}.tag{display:none}.warn{font-size:10px;border:0;padding:5px 0 0;line-height:1.5}footer{bottom:2vh;font-size:11px;gap:8px}#hint{font-size:10px}#subtitle{font-size:12px}}
+</style>
+<header><small>EPG40 · USB-A · FIXTURE V1</small><h1>USB-A 固定夹具</h1><p id="subtitle">机身承力 · FDM 试装 · 强度与实机待验证</p></header>
+<nav aria-label="模型视图"></nav>
+<aside aria-live="polite"><span class="tag">本地离线预览</span><h2 id="label" style="margin-top:18px"></h2><p id="description"></p><p class="warn">机身和滑块为尺寸示意。薄前唇须验证打印成形及孔口净空，整体尚未完成试装与强度验收。</p></aside>
+<footer><span><i style="background:#38596c"></i>固定侧架</span><span><i style="background:#15998d"></i>上半盒</span><span><i style="background:#d58b45"></i>下半盒</span><span><i style="background:#c93b40"></i>USB 红色外壳</span><span id="hint">拖动旋转 · 滚轮缩放 · 点击视图复位 · 方向键旋转</span></footer>
+<noscript>启用 JavaScript 后可查看交互模型。也可用 CAD 软件打开同目录 STEP 文件。</noscript>
+<!-- /*LICENSE*/ -->
+<script>/*THREE*/</script>
+<script>
+const config=/*DATA*/;
+try {
+const T=THREE,vec=(...v)=>new T.Vector3(...v);
+const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+document.body.appendChild(renderer.domElement);renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+const canvas=renderer.domElement;canvas.tabIndex=0;canvas.setAttribute('aria-label','可旋转的夹具模型，方向键旋转，加减键缩放');
+const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,1,2000);camera.up.set(0,0,1);
+scene.background=new T.Color(0xeef2f0);scene.add(new T.HemisphereLight(0xffffff,0x93a5a3,1.7));
+const sun=new T.DirectionalLight(0xfffcf3,1.8);sun.position.set(-120,180,250);scene.add(sun);
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.1;
+Object.assign(sun.shadow.camera,{left:-250,right:250,top:250,bottom:-250,near:1,far:600});
+const fill=new T.DirectionalLight(0xe2f3ff,.9);fill.position.set(140,-90,120);scene.add(fill);
+const floor=new T.Mesh(new T.PlaneGeometry(1800,1800),new T.ShadowMaterial({opacity:.085}));floor.receiveShadow=true;scene.add(floor);
+const parts=new T.Group();scene.add(parts);
+const colors={bracket:0x38596c,upper:0x15998d,lower:0xd58b45,mount_hardware:0xaab4b4,bolts:0xaab4b4,nuts:0xaab4b4,body:0xc93b40,shell:0xb6bab8,boot:0xdddcd0,liner:0x54524b};
+function add(root,geometry,color,position=[0,0,0]){
+ const metal=[0xaab4b4,0xb6bab8].includes(color);
+ const m=new T.Mesh(geometry,new T.MeshStandardMaterial({color,roughness:metal?.34:.67,metalness:metal?.6:.05}));
+ m.position.fromArray(position);m.castShadow=m.receiveShadow=true;root.add(m);return m;
+}
+function stl(text){
+ const data=new DataView(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).buffer),n=data.getUint32(80,true),p=new Float32Array(n*9);
+ for(let i=0;i<n;i++)for(let j=0;j<9;j++)p[i*9+j]=data.getFloat32(96+i*50+j*4,true);
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.computeVertexNormals();g.computeBoundingBox();return g;
+}
+const models=Object.fromEntries(Object.entries(config).map(([name,data])=>[name,add(parts,stl(data),colors[name])]));
+for(const name of ['bracket','upper','lower'])models[name].add(new T.LineSegments(new T.EdgesGeometry(models[name].geometry,38),new T.LineBasicMaterial({color:0x193c42,transparent:true,opacity:.18})));
+const device=new T.Group();parts.add(device);
+add(device,new T.BoxGeometry(50,35,65),0x303a3e,[0,0,74.5]);
+add(device,new T.BoxGeometry(46,35.2,2),0x48616a,[0,0,103]);
+for(const sign of [-1,1])add(device,new T.BoxGeometry(29,10,10.5),0x1c252b,[sign*10,sign*9,32.25]);
+add(device,new T.CylinderGeometry(25,25,7,64),0x879393,[0,0,110.5]).rotation.x=Math.PI/2;
+const arrow=new T.ArrowHelper(vec(0,1,0),vec(24,-5,-11),35,0x4580a6,5,2);parts.add(arrow);
+const names=['机身装配','分解视图','定位盒内部','打印朝向'];
+const descriptions=[
+ '四颗螺钉固定在机身无出线侧。USB 与定位盒向下让位 8 mm，给后腕相机留出视线。黑色延长指拆下，滑块保留。蓝色箭头为 +Y 插入方向。',
+ '上、下半盒约束红色外壳。负 X 侧两颗长螺栓连接侧梁，正 X 侧两颗短螺栓闭合定位盒，侧梁后挡传力。薄衬垫补偿胶带起伏。',
+ '隐藏上半盒与侧架，查看后挡和金属根部的薄前唇。线尾向后引出。USB 尖端位于 (0, 18.75, −8) mm，薄唇与孔口的间隙须先用试片核对。',
+ '侧架外侧平面向下，两个半盒的槽口向上。这是摆放示意，实际切片应使用导出的打印 STL，并检查支撑与孔的桥接。'
+];
+let az=2.3,el=.32,zoom=1,mode=0,last=null;
+function select(id){
+ mode=id;zoom=1;az=[2.3,2.3,2.25,2.0][id];el=[.32,.25,.75,.8][id];
+ for(const mesh of Object.values(models)){mesh.visible=true;mesh.position.set(0,0,0);mesh.rotation.set(0,0,0);}
+ device.visible=id===0;arrow.visible=id===0;
+ if(id===1){models.bracket.position.z=34;models.upper.position.z=19;models.lower.position.z=-18;models.bolts.position.z=-31;models.nuts.position.z=55;models.mount_hardware.position.set(-18,0,34);models.liner.position.z=4;}
+ if(id===2)for(const name of ['bracket','upper','mount_hardware','bolts','nuts','liner'])models[name].visible=false;
+ if(id===3){
+  for(const [name,mesh] of Object.entries(models)){mesh.visible=['bracket','upper','lower'].includes(name);if(!mesh.visible)continue;
+   if(name==='bracket')mesh.rotation.y=-Math.PI/2;if(name==='upper')mesh.rotation.y=Math.PI;
+   mesh.updateMatrixWorld(true);const box=new T.Box3().setFromObject(mesh),center=box.getCenter(vec());
+   mesh.position.set((name==='bracket'?-45:65)-center.x,(name==='upper'?30:name==='lower'?-20:0)-center.y,-box.min.z);
+  }
+ }
+ document.getElementById('label').textContent=names[id];document.getElementById('description').textContent=descriptions[id];
+ Array.from(document.querySelectorAll('nav button')).forEach((button,i)=>button.setAttribute('aria-pressed',String(i===id)));draw();
+}
+names.forEach((name,id)=>{const button=document.createElement('button');button.textContent=name;button.onclick=()=>select(id);button.setAttribute('aria-pressed','false');document.querySelector('nav').appendChild(button);});
+function draw(){
+ const w=innerWidth,h=innerHeight;renderer.setSize(w,h);parts.updateMatrixWorld(true);
+ const bounds=new T.Box3();for(const mesh of parts.children)if(mesh.visible)bounds.expandByObject(mesh);
+ const center=bounds.getCenter(vec()),dir=vec(Math.cos(az)*Math.cos(el),Math.sin(az)*Math.cos(el),Math.sin(el));
+ camera.position.copy(center).addScaledVector(dir,600);camera.lookAt(center);camera.updateMatrixWorld(true);
+ const fit=new T.Box3(),p=vec();parts.traverseVisible(mesh=>{if(!mesh.isMesh)return;const a=mesh.geometry.getAttribute('position'),matrix=new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);for(let j=0;j<a.count;j++)fit.expandByPoint(p.fromBufferAttribute(a,j).applyMatrix4(matrix));});
+ const size=fit.getSize(vec()),mid=fit.getCenter(vec()),mobile=w<680;
+ const usableW=mobile?.9*w:w<1050?w-260:w-340,usableH=mobile?.42*h:.68*h;
+ const scale=Math.min(usableW/Math.max(size.x,1),usableH/Math.max(size.y,1))*zoom;
+ const offsetX=mobile?0:w<1050?105:130,offsetY=mobile?-.03*h:.025*h;
+ Object.assign(camera,{left:mid.x-w/2/scale-offsetX/scale,right:mid.x+w/2/scale-offsetX/scale,top:mid.y+h/2/scale+offsetY/scale,bottom:mid.y-h/2/scale+offsetY/scale});camera.updateProjectionMatrix();
+ floor.visible=el>0;floor.position.z=mode===3?-.15:bounds.min.z-2;renderer.render(scene,camera);
+}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);last=[e.clientX,e.clientY];};
+canvas.onpointermove=e=>{if(last){az-=(e.clientX-last[0])*.009;el=Math.max(-1.45,Math.min(1.45,el+(e.clientY-last[1])*.009));last=[e.clientX,e.clientY];draw();}};
+canvas.onpointerup=canvas.onlostpointercapture=()=>last=null;
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.35,Math.min(4,zoom*Math.exp(-e.deltaY*.001)));draw();};
+canvas.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','-','0'].includes(e.key))return;e.preventDefault();if(e.key==='0'){select(mode);return;}if(e.key==='ArrowLeft')az+=.1;if(e.key==='ArrowRight')az-=.1;if(e.key==='ArrowUp')el=Math.min(1.45,el+.1);if(e.key==='ArrowDown')el=Math.max(-1.45,el-.1);if(e.key==='+')zoom=Math.min(4,zoom*1.1);if(e.key==='-')zoom=Math.max(.35,zoom/1.1);draw();};
+onresize=draw;select(Math.min(3,Math.max(0,Number(new URLSearchParams(location.search).get('view'))||0)));
+window.fixturePreview={select,draw,models,scene,camera};
+requestAnimationFrame(()=>requestAnimationFrame(draw));
+} catch(error) {
+ const message=document.createElement('p');message.className='error';message.textContent='三维预览未能启动。请使用支持 WebGL 的浏览器，或用 CAD 软件打开 STEP 文件。错误信息 '+error.message;document.body.appendChild(message);console.error(error);
+}
+</script>
+</html>

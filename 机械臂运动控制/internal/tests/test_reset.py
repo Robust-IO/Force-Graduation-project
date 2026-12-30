@@ -128,6 +128,21 @@ class ResetTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 reset.check_sample(data, goal, raw, 0, previous)
 
+    def test_fixed_tool_checks_but_does_not_close(self):
+        target = (0.,)*6
+        initial = ((60.,0.,0.,0.,0.,0.),)
+        with patch.object(reset.gripper, "connect"), patch.object(reset.gripper, "read") as read, \
+                patch.object(reset.gripper, "write") as write, patch.object(reset, "execute") as execute, \
+                patch.object(reset, "read_start", return_value=(target,None,None,None)):
+            read.return_value = reset.gripper.State(0, 0, 0)
+            with self.assertRaises(RuntimeError):
+                reset.reset_live(initial, target, 4, fixed_tool=True)
+            execute.assert_not_called()
+            read.return_value = reset.gripper.State(0xf9, 119, 0)
+            reset.reset_live(initial, target, 4, fixed_tool=True)
+            execute.assert_called_once_with(initial, target, 4)
+            write.assert_not_called()
+
     def test_gripper_sequence(self):
         target = (0.,)*6
         initial = ((60.,0.,0.,0.,0.,0.),)
@@ -150,7 +165,7 @@ class ResetTest(unittest.TestCase):
             contact = reset.gripper.State(0xb9, 108, 0)
             read.side_effect = [opened]*4 + [closed]
             reset.reset_live(initial, target, 4)
-            self.assertEqual(write.call_args.args[1:], (9, 255 << 8, 0x4010))
+            self.assertEqual(write.call_args.args[1:], (9, 255 << 8, 0xFA10))
             execute.reset_mock()
             read.side_effect = [opened]*4 + [contact]
             reset.reset_live((target,), target, 0.8)

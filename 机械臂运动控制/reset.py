@@ -56,16 +56,18 @@ def read_start():
         return snapshot(stream)
 
 
-def continuous_target(start, goal):
+def continuous_target(start, goal, *, tilt_return=False):
     # The controller may flip +180 to -180 between planning and rechecking.
     tilt = tuple(math.copysign(180., x) if abs(y) == 180 else y
                  for x, y in zip(start[3:5], goal[3:5]))
     roll, pitch = tilt
     if abs(pitch) > 180 or abs(pitch-start[4]) > 180:
         raise ValueError("Ry 跨越欧拉角边界")
-    # Measured vertical roll can straddle ±180° by a few thousandths of a degree.
+    # The repeatability check can return to a taught tilt on either side of ±180°.
+    # Keep the default reset/set-start tolerance unchanged.
     if abs(roll) > 180 or abs(roll-start[3]) > 180:
-        if abs(wrap(start[3]-180)) > .3 or abs(wrap(roll-180)) > .3:
+        window = 30. if tilt_return else .3
+        if abs(wrap(start[3]-180)) > window or abs(wrap(roll-180)) > window:
             raise ValueError("Rx 跨越欧拉角边界")
         roll = start[3] + difference(roll, start[3])
     # Keep yaw continuous until the IK query, including on the return across ±180°.
@@ -81,9 +83,9 @@ def motion_time(start, target):
                math.sqrt(6*distance/50), math.sqrt(6*turn/10))
 
 
-def solve_path(start, joints, goal, robot):
+def solve_path(start, joints, goal, robot, *, tilt_return=False):
     goal = vector(goal)
-    target = continuous_target(start, goal)
+    target = continuous_target(start, goal, tilt_return=tilt_return)
     distance, angle = math.dist(start[:3], target[:3]), angle_error(start, target)
     version = robot.GetSoftwareVersion()
     if version[:3] != [0, 'FR5-V1-002(V6.0)', 'v3.9.3']:
@@ -116,9 +118,9 @@ def solve_path(start, joints, goal, robot):
     return target, duration, q
 
 
-def plan(start, joints, goal, reference, robot):
+def plan(start, joints, goal, reference, robot, *, tilt_return=False):
     reference = vector(reference)
-    target, duration, q = solve_path(start, joints, goal, robot)
+    target, duration, q = solve_path(start, joints, goal, robot, tilt_return=tilt_return)
     if max(abs(a-b) for a,b in zip(q,reference)) > .1:
         raise RuntimeError("逆解与记录的关节构型不符")
     return target, duration
@@ -149,15 +151,28 @@ def verify_unchanged(initial, current):
         raise RuntimeError("预检后机器人或负载变化，请重新检查")
 
 
-def execute(initial, target, duration):
+def cubic_point(start, target, t):
+    return tuple(a + (b-a)*t*t*(3-2*t) for a,b in zip(start,target))
+
+
+def execute(initial, target, duration, *, tilt_return=False, prepared=None):
     with feedback_socket(IP) as sock, sock.makefile("rb") as stream, \
             closing(http.client.HTTPConnection(IP, 20003, timeout=.1)) as conn:
         sock.settimeout(FEEDBACK_TIMEOUT)
         start, joints, raw, count = snapshot(stream)
         verify_unchanged(initial, (start, joints, raw, count))
-        target = continuous_target(start, target)
+        target = continuous_target(start, target, tilt_return=tilt_return)
         duration = max(duration, motion_time(start, target))
         path = JointPath(conn, start, joints)
+        if prepared is not None:
+            if prepared.limits != path.limits or len(prepared.steps) < 2:
+                raise RuntimeError("预计算后控制器软限位变化或轨迹为空")
+            first, first_q = prepared.steps[0]
+            last, _ = prepared.steps[-1]
+            if (math.dist(first[:3], start[:3]) > .05 or angle_error(first, start) > .05
+                    or math.dist(last[:3], target[:3]) > 1e-6 or angle_error(last, target) > 1e-6):
+                raise RuntimeError("预计算轨迹的起止位姿与当前任务不一致")
+            path.check_next(vector(first_q), .03)
         command = start
         stopped = threading.Event()
         finished = threading.Event()
@@ -210,7 +225,7 @@ def execute(initial, target, duration):
             guard()
             try:
                 call(conn, "ServoMoveStart")
-                ticks = math.ceil(duration / PERIOD)
+                ticks = math.ceil(duration / PERIOD) if prepared is None else len(prepared.steps) - 1
                 due = monotonic()
                 for i in range(ticks + 1):
                     sleep(max(0, due - monotonic()))
@@ -218,9 +233,12 @@ def execute(initial, target, duration):
                     now = monotonic()
                     if now - due > 2 * PERIOD:
                         raise TimeoutError("伺服周期超时")
-                    t = i / ticks
-                    command = tuple(a + (b-a)*t*t*(3-2*t) for a,b in zip(start,target))
-                    path.send(command, PERIOD, guard)
+                    if prepared is None:
+                        command = cubic_point(start, target, i/ticks)
+                        path.send(command, PERIOD, guard)
+                    else:
+                        command, q = prepared.steps[i]
+                        path.send_verified(q, PERIOD, guard, due + PERIOD)
                     due = now + PERIOD
             except BaseException:
                 conn.close()
@@ -247,7 +265,7 @@ def move_to_target(initial, target, duration):
         execute(initial, target, duration)
 
 
-def reset_live(initial, target, duration):
+def reset_live(initial, target, duration, *, fixed_tool=False):
     # Fail before moving if the gripper is unavailable. Never enable or home it here.
     with gripper.connect() as port:
         ready_gripper(port)
@@ -256,7 +274,10 @@ def reset_live(initial, target, duration):
         state = ready_gripper(port)
         pose, _, _, _ = read_start()
         if math.dist(pose[:3],target[:3]) > .08 or angle_error(pose,target) > .03:
-            raise RuntimeError("机械臂未保持在起点，取消闭合夹爪")
+            raise RuntimeError("机械臂未保持在起点，未发送夹爪指令")
+        if fixed_tool:
+            print("固定夹具模式，已确认到位，未发送夹爪运动指令")
+            return
         # gOBJ=2 means closing contact. Do not squeeze again after contact.
         if state.status >> 6 != 2 and state.position != 255:
             state = run_gripper(port, 255, threading.Event(), timeout=6., force=gripper.CLOSE_FORCE)
@@ -273,17 +294,19 @@ def reset_live(initial, target, duration):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="沿已确认净空的路径复位，停稳后闭合夹爪，接触即完成")
+    parser.add_argument("--fixed-tool", action="store_true", help="仍检查夹爪就绪和静止状态，停稳后不闭合")
     args = parser.parse_args()
     goal = json.loads(START.read_text())
     initial = read_start()
     with xmlrpc.client.ServerProxy(f"http://{IP}:20003") as robot:
         target, duration = plan(*initial[:2], goal['tcp'], goal['joints'], robot)
     print("ServoJ 当前", initial[0], "\n目标", target, f"\n预计指令时间 {duration:.2f} 秒", flush=True)
+    end = "固定夹具，只检查夹爪状态，不闭合" if args.fixed_tool else f"停稳后以力码 {gripper.CLOSE_FORCE} 闭合夹爪，接触即完成"
     if not args.live:
-        print("仅预检机械臂路径，未发送运动命令。实机复位停稳后将闭合夹爪，接触即完成。")
+        print(f"仅预检机械臂路径，未发送运动命令。实机复位时{end}。")
     else:
-        print("实机复位，确认停稳后将闭合夹爪，接触即完成", flush=True)
-        reset_live(initial, target, duration)
+        print(f"实机复位，{end}", flush=True)
+        reset_live(initial, target, duration, fixed_tool=args.fixed_tool)
 
 
 if __name__ == "__main__":

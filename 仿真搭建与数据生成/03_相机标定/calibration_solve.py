@@ -8,6 +8,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.optimize import least_squares
+
 from calibration_core import (
     BOARD,
     camera_matrix,
@@ -26,7 +28,6 @@ from calibration_core import (
     transform,
     write_json,
 )
-from scipy.optimize import least_squares
 
 
 def load_session(folder):
@@ -243,13 +244,21 @@ def refined_handeye(samples, camera):
 
 
 def stereo_diagnostic(cameras):
-    known_file = Path(__file__).with_name("双腕相对外参_20261229.json")
+    names = ("camera_0", "camera_1")
+    if not all("T_tool_camera" in cameras.get(name, {}) for name in names):
+        return None
+    refined = all(cameras[n].get("intrinsics_source") == "charuco" for n in names)
+    filename = "双腕重估_20261229.json" if refined else "双腕相对外参_20261229.json"
+    known_file = Path(__file__).with_name(filename)
     if not known_file.is_file():
         return None
     known = json.loads(known_file.read_text())
-    if not all("T_tool_camera" in cameras.get(name, {}) for name in ("camera_0", "camera_1")):
-        return None
-    if any(cameras[name]["serial"] != known[name + "_asic"] for name in ("camera_0", "camera_1")):
+    if refined:
+        for n in names:
+            if any(cameras[n].get(k) != known["cameras"][n][k] for k in
+                   ("serial","image_size","K","D","distortion_model")):
+                return {"status": "intrinsics_mismatch_not_compared"}
+    elif any(cameras[name]["serial"] != known[name + "_asic"] for name in names):
         return {"status": "serial_mismatch_not_compared"}
     actual = inverse(cameras["camera_0"]["T_tool_camera"]) @ checked_transform(
         cameras["camera_1"]["T_tool_camera"]

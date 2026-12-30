@@ -261,6 +261,9 @@ class CalibrationTests(unittest.TestCase):
         a = tcp_transform([0, 0, 0, 180, 0, 136.5])
         b = tcp_transform([0, 0, 0, -180, 0, 136.5])
         self.assertLess(pose_error(a, b)[1], 1e-6)
+        tiny = tcp_transform([0, 0, 0, -179.9998, 0, 136.5])
+        self.assertAlmostEqual(pose_error(a, tiny)[1], 0.0002, places=8)
+        self.assertAlmostEqual(pose_error(np.eye(4), tcp_transform([0, 0, 0, 0, 0, 180]))[1], 180)
         with self.assertRaises(ValueError):
             tcp_transform([0, 0, 0, float("nan"), 0, 0])
 

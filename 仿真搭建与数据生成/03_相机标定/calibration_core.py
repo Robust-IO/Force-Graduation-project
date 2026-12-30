@@ -79,9 +79,11 @@ def tcp_transform(tcp):
 
 def pose_error(reference, actual):
     difference = inverse(reference) @ checked_transform(actual)
-    return float(np.linalg.norm(difference[:3, 3])), float(
-        np.rad2deg(np.linalg.norm(cv2.Rodrigues(difference[:3, :3])[0]))
-    )
+    # Rodrigues quantizes very small rotations to zero. Keep sub-millidegree return errors.
+    rotation = difference[:3, :3]
+    sine = np.linalg.norm(rotation - rotation.T) / np.sqrt(8)
+    cosine = (np.trace(rotation) - 1) / 2
+    return float(np.linalg.norm(difference[:3, 3])), float(np.rad2deg(np.arctan2(sine, cosine)))
 
 
 def mean_pose(poses):

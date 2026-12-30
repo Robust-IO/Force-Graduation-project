@@ -30,6 +30,26 @@ class KeyboardTest(TestCase):
     def release(self, key):
         self.ui.release(None, event(key))
 
+    def test_fixed_tool_rejects_gripper_but_accepts_arm(self):
+        ui = Keyboard(False, grip_force=None)
+        try:
+            for key in "jk":
+                ui.press(None, event(key))
+                ui.release(None, event(key))
+            self.worker.assert_not_called()
+            with patch("keyboard_control.move_gripper") as move:
+                with self.assertRaisesRegex(RuntimeError, "固定夹具"):
+                    ui.steps(-1, None)
+                move.assert_not_called()
+            ui.press(None, event("w"))
+            self.assertEqual(ui.hold.velocity, (-5., 0., 0.))
+            self.worker.assert_called_once()
+        finally:
+            ui.stop()
+            if ui.hold:
+                ui.done("stopped")
+            ui.window.destroy()
+
     def test_vector_changes(self):
         self.press("w")
         hold = self.ui.hold
@@ -130,6 +150,7 @@ class KeyboardTest(TestCase):
     def test_joint_backend(self):
         ui = Keyboard(False)
         self.assertEqual(ui.backend, "servoj")
+        self.assertEqual(ui.grip_force, 250)
         try:
             ui.press(None, event("z"))
             ui.press(None, event("w"))

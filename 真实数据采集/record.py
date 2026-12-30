@@ -1,8 +1,11 @@
-"""Record independent FR5, EPG and color streams for ten seconds, without motion."""
+"""Record independent FR5, EPG and color streams without issuing motion commands."""
+import argparse
 from contextlib import closing, nullcontext
 from datetime import datetime
 import json
+import math
 from pathlib import Path
+import shutil
 import socket
 import struct
 import sys
@@ -18,15 +21,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "机械臂运动控
 from internal import gripper
 from internal.cameras import CAPS, SIZE, video_nodes
 from internal.fr5 import IP, decode, read_packet
+from internal.feedback_stream import relay
 from internal.heartbeat import CAMERAS, mark
 
 
-def robot_samples():
-    with socket.create_connection((IP, 20004), timeout=2) as sock, sock.makefile("rb") as stream:
+def robot_samples(*, share_feedback=False):
+    # Claim the local relay before opening the controller's feedback connection.
+    with relay(IP) if share_feedback else nullcontext() as send, \
+            socket.create_connection((IP, 20004), timeout=2) as sock, sock.makefile("rb") as stream:
         while True:
             packet = read_packet(stream)
             stamp = time.monotonic_ns()
             count, (joints, tcp, raw, reference), active = decode(packet)
+            if send is not None:
+                send(packet + (sum(packet) % 65536).to_bytes(2, "little"))
             # Year through milliseconds in the packed V3.9.3 status frame.
             clock = struct.unpack_from("<H5BH", packet, 871) if len(packet) >= 880 else None
             mark("joints")
@@ -46,6 +54,7 @@ def gripper_samples():
                 mark("gripper")
             yield {"timestamp": stamp, "gripper_state": {
                 "position": state.position, "status": state.status, "fault": state.fault,
+                "current_raw": state.current_raw,
                 "opening_mm": state.opening if state.ready else None}}
 
 
@@ -72,12 +81,42 @@ def camera_samples(serial, node):
         pipe.set_state(Gst.State.NULL)
 
 
-def record(folder, sources, seconds=10):
+def positive_seconds(value):
+    seconds = float(value)
+    if not math.isfinite(seconds) or seconds <= 0 or seconds * 1e9 < 1 or not math.isfinite(seconds * 1e9):
+        raise ValueError("录制时长须为正有限秒数，至少 1 ns")
+    return seconds
+
+
+def check_space(folder, seconds, camera_count):
+    seconds = positive_seconds(seconds)
+    video_bytes = math.ceil(seconds * 30) * SIZE * camera_count
+    required = video_bytes + max(64 * 1024**2, video_bytes // 10)
+    existing = folder.resolve().parent
+    while not existing.exists():
+        existing = existing.parent
+    free = shutil.disk_usage(existing).free
+    if free < required:
+        raise OSError(f"可用空间不足，原始图像预计 {video_bytes / 1e9:.2f} GB，含余量需 {required / 1e9:.2f} GB，可用 {free / 1e9:.2f} GB")
+    return dict(estimated_video_bytes=video_bytes, required_free_bytes=required, free_bytes_at_start=free)
+
+
+def record(folder, sources, seconds=10, *, share_feedback=False, held_force_code=None, fixed_tool=False,
+           progress=None, stop_on_error=False):
+    if fixed_tool and held_force_code is not None:
+        raise ValueError("固定夹具不能同时备注闭合力码")
+    if held_force_code is not None and (type(held_force_code) is not int
+                                        or held_force_code not in gripper.TRIAL_FORCES):
+        raise ValueError("无效的录制前夹持力码备注")
+    seconds = positive_seconds(seconds)
+    space = check_space(folder, seconds, sum(name.startswith("camera_") for name in sources))
     folder.mkdir(parents=True, exist_ok=False)
     ready = {name: threading.Event() for name in sources}
-    start = None
+    start = wall = None
+    interrupted = False
     duration = int(seconds * 1e9)
     stop = threading.Event()
+    failed = threading.Event()
     results = {}
 
     def save(name, samples):
@@ -120,6 +159,8 @@ def record(folder, sources, seconds=10):
             error = str(exc)
             print(f"{name} 读取或写入失败：{error}", flush=True)
         finally:
+            if error:
+                failed.set()
             ready[name].set()
             hz = (count-1)*1e9/(last-first) if count > 1 and last > first else 0.
             results[name] = dict(count=count, hz=round(hz, 2), invalid=invalid, error=error)
@@ -137,30 +178,70 @@ def record(folder, sources, seconds=10):
     try:
         for event in ready.values():
             event.wait()
-        start = time.monotonic_ns()
-        wall = time.time_ns()
-        print(f"开始采集 {seconds} 秒 · {folder}", flush=True)
-        for worker in workers:
-            worker.join()
+        if (share_feedback or stop_on_error) and failed.is_set():
+            print("采集启动失败，未开始计时。", flush=True)
+        else:
+            start = time.monotonic_ns()
+            wall = time.time_ns()
+            print(f"开始采集 {seconds:g} 秒 · {folder}", flush=True)
+            if share_feedback:
+                print("反馈共享模式。确认各路没有报错后再启动键盘。录制期间勿按 J/K，到时结束前松键并停稳。", flush=True)
+            warn = share_feedback and seconds > 10
+            while any(worker.is_alive() for worker in workers):
+                if stop_on_error and failed.is_set():
+                    print("采集源异常，停止记录并保留已写数据。", flush=True)
+                    break
+                if progress is not None:
+                    progress((time.monotonic_ns() - start) / 1e9)
+                if warn and time.monotonic_ns() >= start + duration - 10_000_000_000:
+                    print("共享录制剩余约 10 秒，请松开运动键并确认机械臂停稳。", flush=True)
+                    warn = False
+                time.sleep(.05)
+    except KeyboardInterrupt:
+        interrupted = True
+        print("收到中断，正在关闭数据流并保存已有记录。", flush=True)
     finally:
         stop.set()
         for worker in workers:
             worker.join()
     metadata = dict(start_monotonic_ns=start, start_unix_ns=wall, duration_ns=duration,
                     camera_format=CAPS, cameras={f"camera_{i}": s for i, s in enumerate(CAMERAS)},
-                    streams=results, frame_bytes=SIZE, timestamp_unit="monotonic_ns")
+                    streams=results, frame_bytes=SIZE, timestamp_unit="monotonic_ns",
+                    interrupted=interrupted, feedback_shared=share_feedback,
+                    operator_reported_grip_force_code=held_force_code,
+                    operator_reported_mount="fixture" if fixed_tool else None, **space)
     (folder / "manifest.json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n")
     for name, info in sorted(results.items()):
         print(f"{name:10} {info['count']:5} 条  {info['hz']:6.2f} Hz  无效状态 {info['invalid']}  {info['error'] or ''}")
-    return all(r["count"] and not r["error"] and not r["invalid"] for r in results.values())
+    return not interrupted and all(r["count"] and not r["error"] and not r["invalid"] for r in results.values())
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seconds", type=float, default=10, help="录制秒数，默认 10")
+    parser.add_argument("--share-feedback", action="store_true", help="向同用户的一个键盘控制进程转发机器人反馈")
+    mount = parser.add_mutually_exclusive_group()
+    mount.add_argument("--held-force-code", type=int, choices=gripper.TRIAL_FORCES,
+                       help="仅备注录制前夹持时使用的力码，不读取或改写夹爪参数")
+    mount.add_argument("--fixed-tool", action="store_true",
+                       help="仅备注使用固定夹具，仍记录滑块反馈，不能锁住其他进程")
+    args = parser.parse_args(argv)
+    try:
+        positive_seconds(args.seconds)
+    except ValueError as exc:
+        parser.error(str(exc))
+    output = Path(__file__).resolve().parent / "recordings" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    space = check_space(output, args.seconds, len(CAMERAS))
+    print(f"预计三路原始图像 {space['estimated_video_bytes'] / 1e9:.2f} GB · 录制 {args.seconds:g} 秒", flush=True)
+    Gst.init(None)
+    nodes = video_nodes()
+    sources = {"robot": robot_samples(share_feedback=args.share_feedback), "gripper": gripper_samples()}
+    for i, serial in enumerate(CAMERAS):
+        sources[f"camera_{i}"] = camera_samples(serial, nodes.get(serial))
+    if not record(output, sources, args.seconds, share_feedback=args.share_feedback,
+                  held_force_code=args.held_force_code, fixed_tool=args.fixed_tool):
+        raise SystemExit("录制未完整通过，已有数据已保留，请查看 manifest.json 的中断和错误字段")
 
 
 if __name__ == "__main__":
-    Gst.init(None)
-    nodes = video_nodes()
-    sources = {"robot": robot_samples(), "gripper": gripper_samples()}
-    for i, serial in enumerate(CAMERAS):
-        sources[f"camera_{i}"] = camera_samples(serial, nodes.get(serial))
-    output = Path(__file__).resolve().parent / "recordings" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    if not record(output, sources):
-        raise SystemExit("存在缺失或无效数据，已保留可用记录，请查看 manifest.json")
+    main()

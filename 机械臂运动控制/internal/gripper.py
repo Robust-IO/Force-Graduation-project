@@ -5,14 +5,13 @@ import errno
 import struct
 import time
 
-import serial
-
 PORT = "/dev/serial/by-id/usb-FTDI_FT231X_USB_UART_D30JJBJZ-if00-port0"
 
 SPEED = 16
 OPEN_FORCE = 16
-CLOSE_FORCE = 64
-TRIAL_FORCES = (32, 48, 64)
+CLOSE_FORCE = 250
+# Explicit keyboard trials only. These are drive codes, not calibrated force in N.
+TRIAL_FORCES = (32, 48, 64, 96, 128, 192, 224, 250)
 
 
 def motion_word(force):
@@ -24,6 +23,9 @@ def motion_word(force):
 
 @contextmanager
 def connect():
+    # Arm-only calibration runs in the camera environment without a serial driver.
+    import serial
+
     # The dashboard and controller take turns, never interleave RTU transactions.
     deadline = time.monotonic() + 0.25
     while True:

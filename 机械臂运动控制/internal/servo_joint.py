@@ -59,18 +59,35 @@ class JointPath:
             target[3] = wrap(target[3])
         target[5] = wrap(target[5])
         q = self.timed_query("ik_ms", "GetInverseKinRef", 0, target, list(self.q))
-        for i, (prev, value) in enumerate(zip(self.q, q)):
-            lo, hi = self.limits[2*i:2*i+2]
-            if not lo+3 < value < hi-3 or abs(value-prev) > max_step:
-                raise RuntimeError(f"J{i+1} 逆解跳变或接近限位 {prev:.4f} → {value:.4f}")
+        self.check_next(q, max_step)
         fk = self.timed_query("fk_ms", "GetForwardKin", list(q))
         if math.dist(fk[:3], target[:3]) > .05 or any(abs(wrap(a-b)) > .05 for a,b in zip(fk[3:],target[3:])):
             raise RuntimeError("ServoJ 正解回算偏差超限")
         return q
 
+    def check_next(self, q, max_step=MAX_JOINT_STEP):
+        for i, (prev, value) in enumerate(zip(self.q, q)):
+            lo, hi = self.limits[2*i:2*i+2]
+            if not lo+3 < value < hi-3 or abs(value-prev) > max_step:
+                raise RuntimeError(f"J{i+1} 逆解跳变或接近限位 {prev:.4f} → {value:.4f}")
+
     def check_joints(self, actual):
         if any(abs(x-y) > 2. for x,y in zip(numbers(actual, 6), self.q)):
             raise RuntimeError("实际关节与 ServoJ 指令偏差超限")
+
+    def _transmit(self, q, period):
+        call(self.conn, "ServoJ", list(q), [0.] * 4, 0., 0., period, 0., 0., 0)
+        self.q = q
+
+    def send_verified(self, q, period, guard, deadline):
+        """Fixed in-memory trajectory only. Every point already passed solve() before arming."""
+        self.seq += 1
+        q = numbers(q, 6)
+        self.check_next(q)
+        guard()
+        if monotonic() > deadline:
+            raise TimeoutError(f"预检轨迹指令 #{self.seq} 已超过本周期预算，未发令")
+        self._transmit(q, period)
 
     def send(self, target, period, guard):
         self.seq += 1
@@ -90,10 +107,9 @@ class JointPath:
                     f"含检查 {self.timing['check_ms']:.3f} ms，预算 {period*1000:g} ms")
             status = "rpc_failed"
             try:
-                call(self.conn, "ServoJ", list(q), [0.] * 4, 0., 0., period, 0., 0., 0)
+                self._transmit(q, period)
             finally:
                 self.timing["servo_ms"] = (monotonic() - issued) * 1000
-            self.q = q
             status = "ok"
             return issued, issued - began
         finally:

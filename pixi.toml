@@ -17,7 +17,8 @@ init-gripper = { cmd = "python init_gripper.py", cwd = "机械臂运动控制" }
 record = { cmd = "python record.py", cwd = "真实数据采集" }
 test = "python -B -m unittest discover -s 机械臂运动控制/internal/tests -t 机械臂运动控制"
 wrench-check = { cmd = "python wrench_check.py", cwd = "仿真搭建与数据生成/04_力传感器标定" }
-wrench-test = { cmd = "python -B -m unittest -v test_wrench_check", cwd = "仿真搭建与数据生成/04_力传感器标定" }
+tz-test = { cmd = "python tz_test.py", cwd = "仿真搭建与数据生成/04_力传感器标定" }
+wrench-test = { cmd = "python -B -m unittest -v test_wrench_check test_tz_test", cwd = "仿真搭建与数据生成/04_力传感器标定" }
 
 [dependencies]
 numpy = ">=2,<3"
@@ -41,6 +42,7 @@ cadquery = "2.8.*"
 trimesh = ">=4,<5"
 
 [feature.cad.tasks]
+fr5-fixture-cad = { cmd = "python build.py", cwd = "仿真搭建与数据生成/06_USB专用夹具" }
 fr5-arm-cad = { cmd = "python build_arm_visuals.py", cwd = "仿真搭建与数据生成/05_FINEST定向改造" }
 fr5-tool-cad = { cmd = "python build_tool_visuals.py", cwd = "仿真搭建与数据生成/05_FINEST定向改造" }
 build-mount = { cmd = "python build.py", cwd = "相机支架设计/打印件" }
@@ -61,12 +63,18 @@ opencv-contrib-python = ">=4.10,<5"
 pyrealsense2 = ">=2.55,<3"
 
 [feature.calibration.tasks]
+handeye-web = { cmd = "python calibration_capture.py --mode handeye --d405-hd --solve-on-exit --web-teach", cwd = "仿真搭建与数据生成/03_相机标定" }
+handeye-pilot = { cmd = "python handeye_pilot.py", cwd = "仿真搭建与数据生成/03_相机标定" }
+handeye-joint = { cmd = "python handeye_joint.py", cwd = "仿真搭建与数据生成/03_相机标定" }
+insertion-review = { cmd = "python review_insertion.py", cwd = "真实数据采集" }
+repeatability = { cmd = "python repeatability.py", cwd = "仿真搭建与数据生成/03_相机标定" }
+repeatability-report = { cmd = "python repeatability_report.py", cwd = "仿真搭建与数据生成/03_相机标定" }
 handeye = { cmd = "python calibration_capture.py --mode handeye --d405-hd --solve-on-exit", cwd = "仿真搭建与数据生成/03_相机标定" }
 calibration-global = { cmd = "python d405_board.py", cwd = "仿真搭建与数据生成/03_相机标定" }
 calibration-capture = { cmd = "python calibration_capture.py", cwd = "仿真搭建与数据生成/03_相机标定" }
 calibration-solve = { cmd = "python calibration_solve.py", cwd = "仿真搭建与数据生成/03_相机标定" }
 calibration-fit = { cmd = "python rigid_fit.py", cwd = "仿真搭建与数据生成/03_相机标定" }
-calibration-test = { cmd = "python -B -m unittest -v test_calibration test_rigid_fit test_handeye_live test_handeye_fit test_d405_board", cwd = "仿真搭建与数据生成/03_相机标定" }
+calibration-test = { cmd = "python -B -m unittest -v test_calibration test_rigid_fit test_handeye_live test_handeye_pilot test_handeye_joint test_web_handeye test_handeye_fit test_d405_board test_repeatability test_repeatability_report", cwd = "仿真搭建与数据生成/03_相机标定" }
 
 [feature.finest.dependencies]
 python = "3.11.*"
@@ -112,6 +120,7 @@ ruff = ">=0.9"
 h5py = ">=3.10"
 
 [feature.finest.tasks]
+fr5-fixture-collect = { cmd = "python -m script.fr5.collect --config config/fr5_horizontal_usb_a/sb3/fixture/environment.yaml", cwd = "FINEST", env = { FINEST_DATA_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/06_USB专用夹具/outputs/data" } }
 fr5-camera-profile = { cmd = "python camera_profile.py", cwd = "仿真搭建与数据生成/05_FINEST定向改造" }
 fr5-train = { cmd = "python -m script.rl.train --config config/fr5_horizontal_usb_a/sb3/default/train.yaml", cwd = "FINEST", env = { FINEST_OUTPUT_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/05_FINEST定向改造/outputs" } }
 fr5-eval = { cmd = "python -m script.rl.eval --config config/fr5_horizontal_usb_a/sb3/default/eval.yaml", cwd = "FINEST", env = { FINEST_OUTPUT_ROOT = "$PIXI_PROJECT_ROOT/仿真搭建与数据生成/05_FINEST定向改造/outputs" } }
